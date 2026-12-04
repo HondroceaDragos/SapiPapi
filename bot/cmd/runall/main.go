@@ -37,7 +37,7 @@ var localTeams = []localTeam{
 func main() {
 	serverURL := flag.String("server", "http://localhost:8080", "Game server base URL")
 	mode := flag.String("mode", "all-smart", "Mode: all-smart, spar (Alpha=smart vs 7 playbots), or all-playbot")
-	playingTicks := flag.Int("playing-ticks", 50, "Configured playingTicks for the game")
+	playingTicks := flag.Int("playing-ticks", 0, "Exact playingTicks if known (0 = unknown/auto: trade continuously until FINISHED)")
 	logLevel := flag.String("log-level", "info", "Log level: debug, info, warn, or error")
 	dryRun := flag.Bool("dry-run", false, "Pass --dry-run to smart bots")
 	separateWindows := flag.Bool("separate-windows", false, "Open one console window per team (Windows)")
@@ -112,9 +112,11 @@ func main() {
 			args = []string{
 				"--server", *serverURL,
 				"--api-key", team.Key,
-				"--playing-ticks", fmt.Sprintf("%d", *playingTicks),
 				"--log-level", *logLevel,
 				"--log-file", logPath,
+			}
+			if *playingTicks > 0 {
+				args = append(args, "--playing-ticks", fmt.Sprintf("%d", *playingTicks))
 			}
 			if *dryRun {
 				args = append(args, "--dry-run")

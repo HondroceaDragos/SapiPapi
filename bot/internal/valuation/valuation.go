@@ -13,7 +13,8 @@ import (
 // Params holds the game-economy parameters used to value outposts.
 // Defaults match GameProperties.java and the local practice preset.
 type Params struct {
-	PlayingTicks                int     // Total ticks in PLAYING (default 50)
+	PlayingTicks                int     // Valuation planning horizon in ticks (default 50); also exact game end when KnownPlayingTicks is true
+	KnownPlayingTicks           bool    // True only when PlayingTicks is the exact server playingTicks (enables end-of-game cutoff & clearance)
 	DemandPerCustomer           float64 // Units wanted per customer at price 0 (default 1.5)
 	DemandElasticityK           float64 // Reservation price multiplier k * avgWholesale (default 3.0)
 	MaxContractDurationFraction float64 // Max contract length fraction of PlayingTicks (default 0.1)

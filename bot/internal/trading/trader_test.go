@@ -2,6 +2,7 @@ package trading
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sync"
 	"testing"
@@ -12,11 +13,12 @@ import (
 )
 
 type fakeAPI struct {
-	mu        sync.Mutex
-	suppliers []client.Supplier
-	contracts []client.ContractRequest
-	cancelled []int64
-	prices    map[int64][]int64 // storeID -> sequence of prices sent
+	mu           sync.Mutex
+	suppliers    []client.Supplier
+	contracts    []client.ContractRequest
+	cancelled    []int64
+	prices       map[int64][]int64 // storeID -> sequence of prices sent
+	maxDurLimit  int               // optional server-enforced max contract duration
 }
 
 func newFakeAPI(suppliers []client.Supplier) *fakeAPI {
@@ -35,6 +37,14 @@ func (f *fakeAPI) GetSuppliers(_ context.Context) ([]client.Supplier, error) {
 func (f *fakeAPI) SubmitContract(_ context.Context, req client.ContractRequest) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.maxDurLimit > 0 && req.DurationTicks > f.maxDurLimit {
+		return &client.APIError{
+			StatusCode: 400,
+			Method:     "POST",
+			Path:       "/contracts",
+			Message:    fmt.Sprintf("Contract duration must not exceed the limit of %d ticks", f.maxDurLimit),
+		}
+	}
 	f.contracts = append(f.contracts, req)
 	return nil
 }
@@ -269,10 +279,13 @@ func TestEndOfGameContractCutoffAndInventoryClearance(t *testing.T) {
 	suppliers := []client.Supplier{
 		{ID: 1, Name: "Sup", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 20, CapacityPerTick: 1000},
 	}
-	// Tick 49 of 50 (only 1 tick left!), holding 180 units of inventory (way above Q*=85).
+	// Tick 49 of a KNOWN 50-tick game (only 1 tick left!), holding 180 units of inventory (way above Q*=85).
 	st := buildPlayingWorld(49, 50000, 180, 3.0, true, suppliers)
 	api := newFakeAPI(suppliers)
-	est := valuation.NewEstimator(valuation.DefaultParams())
+	params := valuation.DefaultParams()
+	params.PlayingTicks = 50
+	params.KnownPlayingTicks = true
+	est := valuation.NewEstimator(params)
 	New(Config{}, api, st, est).OnTick(context.Background())
 
 	// 1. Must NOT submit any new contract when ticksRemaining < 2.
@@ -288,5 +301,64 @@ func TestEndOfGameContractCutoffAndInventoryClearance(t *testing.T) {
 	got := api.prices[1][0]
 	if got >= 43 || math.Abs(float64(got-24)) > 1 {
 		t.Fatalf("expected clearance price ~24 (<43 and >20), got %d", got)
+	}
+}
+
+func TestUnknownPlayingTicksKeepsTradingPastTick50(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "Sup", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 20, CapacityPerTick: 1000},
+	}
+	// Default params have KnownPlayingTicks=false -> game at tick 60 must keep ordering contracts and pricing at p*.
+	st := buildPlayingWorld(60, 50000, 120, 3.0, true, suppliers)
+	api := newFakeAPI(suppliers)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	New(Config{}, api, st, est).OnTick(context.Background())
+
+	if len(api.contracts) != 1 {
+		t.Fatalf("expected 1 contract at tick 60 with unknown game length, got %+v", api.contracts)
+	}
+	if api.contracts[0].DurationTicks != 5 || api.contracts[0].QuantityPerTick <= 0 {
+		t.Fatalf("unexpected contract at tick 60: %+v", api.contracts[0])
+	}
+	if len(api.prices[1]) != 1 || api.prices[1][0] != 43 {
+		t.Fatalf("expected steady-state optimal price 43 (no premature clearance), got %v", api.prices[1])
+	}
+}
+
+func TestKnownPlayingTicksRecoversIfGameRunsLonger(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "Sup", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 20, CapacityPerTick: 1000},
+	}
+	// Configured for 50 ticks, but the server is still PLAYING at tick 52 -> must recover and resume contracting.
+	st := buildPlayingWorld(52, 50000, 20, 3.0, true, suppliers)
+	api := newFakeAPI(suppliers)
+	params := valuation.DefaultParams()
+	params.PlayingTicks = 50
+	params.KnownPlayingTicks = true
+	est := valuation.NewEstimator(params)
+	New(Config{}, api, st, est).OnTick(context.Background())
+
+	if len(api.contracts) != 1 {
+		t.Fatalf("expected trader to recover and submit contract when tick >= PlayingTicks, got %+v", api.contracts)
+	}
+}
+
+func TestAutoAdaptsMaxContractDurationOnServerRejection(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "Sup", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 18, CapacityPerTick: 1000},
+	}
+	st := buildPlayingWorld(1, 50000, 0, 3.0, true, suppliers)
+	api := newFakeAPI(suppliers)
+	api.maxDurLimit = 3 // e.g., a 30-tick game where server rejects duration 5
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	tr := New(Config{}, api, st, est)
+
+	tr.OnTick(context.Background())
+
+	if len(api.contracts) != 1 {
+		t.Fatalf("expected immediate retry with adapted duration to succeed, got %+v", api.contracts)
+	}
+	if api.contracts[0].DurationTicks != 3 {
+		t.Fatalf("expected adapted contract duration 3, got %+v", api.contracts[0])
 	}
 }

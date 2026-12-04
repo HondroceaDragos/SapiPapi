@@ -7,7 +7,9 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"regexp"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/hackathon/sapibot/internal/valuation"
 	"github.com/hackathon/sapibot/internal/world"
 )
+
+var maxDurationLimitRe = regexp.MustCompile(`limit of (\d+) ticks`)
 
 const (
 	defaultSafetyBufferFraction = 0.30 // Keep ~30% of one tick's sales as shelf buffer
@@ -73,11 +77,13 @@ type Trader struct {
 	world     *world.State
 	estimator *valuation.Estimator
 
-	mu              sync.Mutex
-	stores          map[int64]*storeTracker
-	lastHandledTick int64
-	pendingQtyTick  int64
-	pendingQtyStore map[int64]int
+	mu                   sync.Mutex
+	stores               map[int64]*storeTracker
+	lastHandledTick      int64
+	pendingQtyTick       int64
+	pendingQtyStore      map[int64]int
+	learnedMaxDuration   int
+	exceededPlayingTicks bool
 }
 
 // New creates a Trader wired to api, world state, and valuation estimator.
@@ -102,6 +108,8 @@ func (t *Trader) Reset() {
 	t.lastHandledTick = -1
 	t.pendingQtyTick = -1
 	clear(t.pendingQtyStore)
+	t.learnedMaxDuration = 0
+	t.exceededPlayingTicks = false
 }
 
 // PrePriceOwnedStores sets a safe initial price on any owned store that has not been priced yet.
@@ -258,13 +266,14 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 	}
 
 	invByStore := inventoryMap(snap)
-	ticksRemaining := params.PlayingTicks - int(snap.Tick)
-	if ticksRemaining < 1 {
-		ticksRemaining = 1
+	knownEnd, ticksRemaining := t.remainingTicks(params, snap.Tick)
+	horizonEndTick := int64(0)
+	if knownEnd {
+		horizonEndTick = int64(params.PlayingTicks)
 	}
 
 	wholesaleCost := t.estimator.EstimateWholesaleCost(snap)
-	duration := params.MaxContractDuration()
+	duration := t.effectiveContractDuration(params)
 	effectiveCost := wholesaleCost
 	if duration >= 2 {
 		effectiveCost = wholesaleCost * float64(duration) / float64(duration-1)
@@ -277,7 +286,7 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 		}
 
 		currentInv := invByStore[store.ID]
-		activeNextTick, futureActiveUnits := activeDeliveries(snap, store.ID, snap.Tick, int64(params.PlayingTicks))
+		activeNextTick, futureActiveUnits := activeDeliveries(snap, store.ID, snap.Tick, horizonEndTick)
 		stockNextTick := currentInv + activeNextTick
 		if store.ShelfCapacity > 0 && stockNextTick > store.ShelfCapacity {
 			stockNextTick = store.ShelfCapacity
@@ -286,6 +295,8 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 		customers, hasCompetition := liveStoreCustomers(snap, store, t.estimator)
 		maxDemand := customers * params.DemandPerCustomer
 
+		allowRatingDefense := !knownEnd || ticksRemaining > 8
+
 		// Update adaptive competitive price offset from observed rating delta.
 		t.mu.Lock()
 		tr := t.trackerLocked(store.ID)
@@ -293,9 +304,9 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 			deltaRating := store.Rating - tr.prevRating
 			// When we had stock, fulfillment contributes up to +0.004. A negative net rating delta
 			// signals rivals are pricing noticeably below us in shared zones.
-			if deltaRating < -0.002 && ticksRemaining > 8 {
+			if deltaRating < -0.002 && allowRatingDefense {
 				tr.priceOffset -= 1.5
-			} else if deltaRating > 0.006 && ticksRemaining > 8 {
+			} else if deltaRating > 0.006 && allowRatingDefense {
 				tr.priceOffset += 0.5
 			}
 		}
@@ -320,6 +331,7 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 			reservationPrice:   reservationPrice,
 			effectiveCost:      effectiveCost,
 			minSupplierPrice:   float64(snap.Supply.MinPrice),
+			knownEnd:           knownEnd,
 			ticksRemaining:     ticksRemaining,
 			hasCompetition:     hasCompetition,
 			competitiveOffset:  offset,
@@ -339,6 +351,7 @@ type priceInputs struct {
 	reservationPrice   float64
 	effectiveCost      float64
 	minSupplierPrice   float64
+	knownEnd           bool
 	ticksRemaining     int
 	hasCompetition     bool
 	competitiveOffset  float64
@@ -354,8 +367,9 @@ func computeStorePrice(in priceInputs) (int64, string) {
 	basePrice := pStar
 	reason := "profit-optimal p*"
 
-	// Defend rating early/mid game when competing in shared zones; harvest pure margin late game.
-	if in.hasCompetition && in.ticksRemaining > 8 && in.competitiveOffset != 0 {
+	// Defend rating early/mid game when competing in shared zones; harvest pure margin late game
+	// (only if game end is known).
+	if in.hasCompetition && (!in.knownEnd || in.ticksRemaining > 8) && in.competitiveOffset != 0 {
 		adjusted := pStar + in.competitiveOffset
 		floor := math.Max(in.effectiveCost+3.0, 0.78*pStar)
 		if adjusted < floor {
@@ -368,8 +382,8 @@ func computeStorePrice(in priceInputs) (int64, string) {
 		reason = "competitive rating-balanced price"
 	}
 
-	// End-of-game clearance (last 3 ticks): convert excess inventory to cash above salvage (minSupplierPrice).
-	if in.ticksRemaining <= 3 && in.ticksRemaining >= 1 {
+	// End-of-game clearance (last 3 ticks when game length is known): convert excess inventory to cash above salvage.
+	if in.knownEnd && in.ticksRemaining <= 3 && in.ticksRemaining >= 1 {
 		targetPerTick := float64(in.totalSellableStock) / float64(in.ticksRemaining)
 		willingAtBase := in.maxDemand * math.Max(0, 1.0-basePrice/in.reservationPrice)
 		if targetPerTick > willingAtBase && targetPerTick > 0 {
@@ -415,10 +429,14 @@ func computeStorePrice(in priceInputs) (int64, string) {
 
 func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned []world.Outpost) int {
 	params := t.estimator.Params()
-	ticksRemaining := params.PlayingTicks - int(snap.Tick)
-	// A contract submitted at currentTick delivers starting at currentTick+2;
-	// if fewer than 2 ticks remain, it can NEVER deliver and only loses the 20% cancel penalty.
-	if ticksRemaining < 2 || len(snap.Supply.Suppliers) == 0 {
+	if len(snap.Supply.Suppliers) == 0 {
+		return 0
+	}
+
+	knownEnd, ticksRemaining := t.remainingTicks(params, snap.Tick)
+	// When the exact game length is known, a contract submitted at currentTick delivers starting
+	// at currentTick+2; if fewer than 2 ticks remain, it can never deliver.
+	if knownEnd && ticksRemaining < 2 {
 		return 0
 	}
 
@@ -427,8 +445,8 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 		return 0
 	}
 
-	duration := params.MaxContractDuration()
-	if duration > ticksRemaining {
+	duration := t.effectiveContractDuration(params)
+	if knownEnd && duration > ticksRemaining {
 		duration = ticksRemaining
 	}
 	if duration < 2 {
@@ -436,6 +454,10 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 	}
 	deliveries := duration - 1
 	submitted := 0
+	horizonEndTick := int64(0)
+	if knownEnd {
+		horizonEndTick = int64(params.PlayingTicks)
+	}
 
 	// Sort owned stores by descending profit potential so cash goes to the best store first if tight.
 	stores := append([]world.Outpost(nil), owned...)
@@ -496,18 +518,21 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 		}
 
 		// Measure existing contract pipeline for tick+2 (the first tick a new contract can deliver)
-		// and total remaining sellable units for the rest of the game.
-		activeAtT2, queuedAtT2, guaranteedRestOfGame := pipelineCoverage(snap, store.ID, snap.Tick, int64(params.PlayingTicks))
+		// and total remaining sellable units for the rest of the game (when game end is known).
+		activeAtT2, queuedAtT2, guaranteedRestOfGame := pipelineCoverage(snap, store.ID, snap.Tick, horizonEndTick)
 		t.mu.Lock()
 		pendingNow := t.pendingQtyStore[store.ID]
 		t.mu.Unlock()
 		coveredAtT2 := activeAtT2 + queuedAtT2 + pendingNow
 
-		// End-of-game cutoff: never buy more total units than we can sell before PlayingTicks.
-		sellableRestOfGame := int(math.Ceil(targetSalesPerTick * float64(ticksRemaining)))
-		remainingGameNeed := sellableRestOfGame - (currentInv + guaranteedRestOfGame + pendingNow*deliveries)
-		if remainingGameNeed <= 0 {
-			continue
+		// End-of-game cutoff (only when game length is known): never buy more total units than we can sell.
+		remainingGameNeed := 0
+		if knownEnd {
+			sellableRestOfGame := int(math.Ceil(targetSalesPerTick * float64(ticksRemaining)))
+			remainingGameNeed = sellableRestOfGame - (currentInv + guaranteedRestOfGame + pendingNow*deliveries)
+			if remainingGameNeed <= 0 {
+				continue
+			}
 		}
 
 		// Compute desired per-tick inflow with a modest shelf safety buffer.
@@ -525,10 +550,12 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 		desiredPerTick := int(math.Ceil(targetSalesPerTick + bufferAdj))
 		neededQty := desiredPerTick - coveredAtT2
 
-		// Never order more per tick than needed to cover the rest of the game.
-		maxGameQty := int(math.Ceil(float64(remainingGameNeed) / float64(deliveries)))
-		if neededQty > maxGameQty {
-			neededQty = maxGameQty
+		// Never order more per tick than needed to cover the rest of the game (when end is known).
+		if knownEnd {
+			maxGameQty := int(math.Ceil(float64(remainingGameNeed) / float64(deliveries)))
+			if neededQty > maxGameQty {
+				neededQty = maxGameQty
+			}
 		}
 
 		// Hard shelf-capacity protection: incoming deliveries at tick+2 must never exceed shelf capacity.
@@ -568,21 +595,25 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 				qty = sup.CapacityPerTick
 			}
 			offeredPrice := sup.PricePerUnit
-			if !isContractProfitable(offeredPrice, duration, reservationPrice) {
+			usedDur := t.effectiveContractDuration(params)
+			if knownEnd && usedDur > ticksRemaining {
+				usedDur = ticksRemaining
+			}
+			if !isContractProfitable(offeredPrice, usedDur, reservationPrice) {
 				continue
 			}
-			qty = capQtyByCash(qty, offeredPrice, duration, availableCash)
+			qty = capQtyByCash(qty, offeredPrice, usedDur, availableCash)
 			if qty <= 0 {
 				continue
 			}
-			if t.submitOrder(ctx, store, sup, qty, offeredPrice, duration) {
-				cost := offeredPrice * int64(qty) * int64(duration)
+			if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, qty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+				cost := offeredPrice * int64(actualQty) * int64(actualDur)
 				availableCash -= cost
-				availCap[sup.ID] -= qty
-				remainingToOrder -= qty
+				availCap[sup.ID] -= actualQty
+				remainingToOrder -= actualQty
 				submitted++
 				t.mu.Lock()
-				t.pendingQtyStore[store.ID] += qty
+				t.pendingQtyStore[store.ID] += actualQty
 				t.mu.Unlock()
 			}
 		}
@@ -602,26 +633,119 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 					qty = sup.CapacityPerTick
 				}
 				offeredPrice := sup.PricePerUnit + t.cfg.QueuePremium
-				if !isContractProfitable(offeredPrice, duration, reservationPrice) {
+				usedDur := t.effectiveContractDuration(params)
+				if knownEnd && usedDur > ticksRemaining {
+					usedDur = ticksRemaining
+				}
+				if !isContractProfitable(offeredPrice, usedDur, reservationPrice) {
 					continue
 				}
-				qty = capQtyByCash(qty, offeredPrice, duration, availableCash)
+				qty = capQtyByCash(qty, offeredPrice, usedDur, availableCash)
 				if qty <= 0 {
 					continue
 				}
-				if t.submitOrder(ctx, store, sup, qty, offeredPrice, duration) {
-					cost := offeredPrice * int64(qty) * int64(duration)
+				if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, qty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+					cost := offeredPrice * int64(actualQty) * int64(actualDur)
 					availableCash -= cost
-					remainingToOrder -= qty
+					remainingToOrder -= actualQty
 					submitted++
 					t.mu.Lock()
-					t.pendingQtyStore[store.ID] += qty
+					t.pendingQtyStore[store.ID] += actualQty
 					t.mu.Unlock()
 				}
 			}
 		}
 	}
 	return submitted
+}
+
+func (t *Trader) remainingTicks(params valuation.Params, currentTick int64) (knownEnd bool, remaining int) {
+	if !params.KnownPlayingTicks {
+		return false, 0
+	}
+	t.mu.Lock()
+	alreadyExceeded := t.exceededPlayingTicks
+	if !alreadyExceeded && currentTick >= int64(params.PlayingTicks) {
+		t.exceededPlayingTicks = true
+		alreadyExceeded = true
+		slog.Warn("game exceeded configured playingTicks; switching to unbounded trading until FINISHED",
+			"tick", currentTick, "configuredPlayingTicks", params.PlayingTicks)
+	}
+	t.mu.Unlock()
+	if alreadyExceeded {
+		return false, 0
+	}
+	rem := params.PlayingTicks - int(currentTick)
+	if rem < 1 {
+		rem = 1
+	}
+	return true, rem
+}
+
+func (t *Trader) effectiveContractDuration(params valuation.Params) int {
+	dur := params.MaxContractDuration()
+	t.mu.Lock()
+	learned := t.learnedMaxDuration
+	t.mu.Unlock()
+	if learned > 0 && learned < dur {
+		dur = learned
+	}
+	return dur
+}
+
+func (t *Trader) submitOrderWithAdapt(
+	ctx context.Context,
+	store world.Outpost,
+	sup client.Supplier,
+	qty int,
+	offeredPrice int64,
+	duration int,
+	reservationPrice float64,
+	availableCash int64,
+) (int, int, bool) {
+	err := t.submitOrder(ctx, store, sup, qty, offeredPrice, duration)
+	if err == nil {
+		return qty, duration, true
+	}
+	limit, ok := parseMaxDurationLimit(err)
+	if !ok || limit <= 0 || limit >= duration {
+		return 0, 0, false
+	}
+
+	t.mu.Lock()
+	if t.learnedMaxDuration == 0 || limit < t.learnedMaxDuration {
+		t.learnedMaxDuration = limit
+	}
+	t.mu.Unlock()
+	slog.Info("adapted to server max contract duration limit",
+		"previousDuration", duration, "serverMaxDuration", limit)
+
+	if !isContractProfitable(offeredPrice, limit, reservationPrice) {
+		return 0, 0, false
+	}
+	retryQty := capQtyByCash(qty, offeredPrice, limit, availableCash)
+	if retryQty <= 0 {
+		return 0, 0, false
+	}
+	if retryErr := t.submitOrder(ctx, store, sup, retryQty, offeredPrice, limit); retryErr != nil {
+		return 0, 0, false
+	}
+	return retryQty, limit, true
+}
+
+func parseMaxDurationLimit(err error) (int, bool) {
+	if err == nil {
+		return 0, false
+	}
+	m := maxDurationLimitRe.FindStringSubmatch(err.Error())
+	if len(m) != 2 {
+		return 0, false
+	}
+	n, convErr := strconv.Atoi(m[1])
+	if convErr != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 func (t *Trader) submitOrder(
@@ -631,7 +755,7 @@ func (t *Trader) submitOrder(
 	qty int,
 	offeredPrice int64,
 	duration int,
-) bool {
+) error {
 	totalCost := offeredPrice * int64(qty) * int64(duration)
 	if t.cfg.DryRun {
 		slog.Info("dry-run: would submit supplier contract",
@@ -643,7 +767,7 @@ func (t *Trader) submitOrder(
 			"durationTicks", duration,
 			"totalCost", totalCost,
 		)
-		return true
+		return nil
 	}
 
 	started := time.Now()
@@ -666,7 +790,7 @@ func (t *Trader) submitOrder(
 			"httpTime", telemetry.FormatDuration(httpDur),
 			"err", err,
 		)
-		return false
+		return err
 	}
 
 	slog.Info("submitted supplier contract",
@@ -679,7 +803,7 @@ func (t *Trader) submitOrder(
 		"totalCost", totalCost,
 		"httpTime", telemetry.FormatDuration(httpDur),
 	)
-	return true
+	return nil
 }
 
 func (t *Trader) applyPrice(ctx context.Context, storeID int64, storeName string, price int64, reason string) bool {
@@ -792,9 +916,9 @@ func inventoryMap(snap world.Snapshot) map[int64]int {
 	return m
 }
 
-// activeDeliveries returns (delivery on tick+1, total remaining deliveries from tick+1..playingTicks)
-// for currently ACTIVE contracts on storeID.
-func activeDeliveries(snap world.Snapshot, storeID, currentTick, playingTicks int64) (nextTick int, totalRemaining int) {
+// activeDeliveries returns (delivery on tick+1, total remaining deliveries from tick+1..horizonEndTick)
+// for currently ACTIVE contracts on storeID. When horizonEndTick <= 0, no end-of-game cap is applied.
+func activeDeliveries(snap world.Snapshot, storeID, currentTick, horizonEndTick int64) (nextTick int, totalRemaining int) {
 	for _, c := range snap.Contracts {
 		if c.StoreID != storeID || c.Status != client.ContractStatusActive {
 			continue
@@ -802,8 +926,8 @@ func activeDeliveries(snap world.Snapshot, storeID, currentTick, playingTicks in
 		if c.EndTick >= currentTick+1 {
 			nextTick += c.QuantityPerTick
 			lastDelivery := c.EndTick
-			if lastDelivery > playingTicks {
-				lastDelivery = playingTicks
+			if horizonEndTick > 0 && lastDelivery > horizonEndTick {
+				lastDelivery = horizonEndTick
 			}
 			if lastDelivery >= currentTick+1 {
 				totalRemaining += c.QuantityPerTick * int(lastDelivery-currentTick)
@@ -814,15 +938,16 @@ func activeDeliveries(snap world.Snapshot, storeID, currentTick, playingTicks in
 }
 
 // pipelineCoverage returns (active qty delivering at tick+2, queued qty eligible at tick+2,
-// total expected units delivered across active+queued contracts through playingTicks).
-func pipelineCoverage(snap world.Snapshot, storeID, currentTick, playingTicks int64) (activeAtT2, queuedAtT2, totalUnits int) {
+// total expected units delivered across active+queued contracts through horizonEndTick).
+// When horizonEndTick <= 0, no end-of-game cap is applied.
+func pipelineCoverage(snap world.Snapshot, storeID, currentTick, horizonEndTick int64) (activeAtT2, queuedAtT2, totalUnits int) {
 	for _, c := range snap.Contracts {
 		if c.StoreID != storeID {
 			continue
 		}
 		lastTick := c.EndTick
-		if lastTick > playingTicks {
-			lastTick = playingTicks
+		if horizonEndTick > 0 && lastTick > horizonEndTick {
+			lastTick = horizonEndTick
 		}
 		switch c.Status {
 		case client.ContractStatusActive:
