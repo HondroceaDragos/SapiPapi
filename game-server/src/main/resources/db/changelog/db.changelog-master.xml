@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <include file="changes/001-initial-schema.xml" relativeToChangelogFile="true"/>
+  <include file="changes/002-seed-teams.xml" relativeToChangelogFile="true" contextFilter="@demo"/>
+  <include file="changes/003-auction-restricted.xml" relativeToChangelogFile="true"/>
+  <include file="changes/004-team-active.xml" relativeToChangelogFile="true"/>
+  <include file="changes/005-seed-additional-teams.xml" relativeToChangelogFile="true" contextFilter="@demo"/>
+  <include file="changes/006-display-names-and-solo-team.xml" relativeToChangelogFile="true"/>
+  <include file="changes/007-game.xml" relativeToChangelogFile="true"/>
+  <include file="changes/008-game-fks.xml" relativeToChangelogFile="true"/>
+  <include file="changes/009-map.xml" relativeToChangelogFile="true"/>
+  <include file="changes/010-store-snapshots.xml" relativeToChangelogFile="true"/>
+  <include file="changes/011-game-name.xml" relativeToChangelogFile="true"/>
+  <include file="changes/012-tick-audit.xml" relativeToChangelogFile="true"/>
+  <include file="changes/013-playing-ticks.xml" relativeToChangelogFile="true"/>
+  <include file="changes/014-security-query-indexes.xml" relativeToChangelogFile="true"/>
+  <include file="changes/015-game-scope-indexes.xml" relativeToChangelogFile="true"/>
+  <include file="changes/016-game-params.xml" relativeToChangelogFile="true"/>
+  <include file="changes/017-game-team-results.xml" relativeToChangelogFile="true"/>
+  <include file="changes/018-competition-label.xml" relativeToChangelogFile="true"/>
+  <include file="changes/019-map-archive.xml" relativeToChangelogFile="true"/>
+  <include file="changes/019-auction-strategy.xml" relativeToChangelogFile="true"/>
+  <include file="changes/020-auction-round-outcome.xml" relativeToChangelogFile="true"/>
+  <include file="changes/021-team-classification-status.xml" relativeToChangelogFile="true"/>
+</databaseChangeLog>

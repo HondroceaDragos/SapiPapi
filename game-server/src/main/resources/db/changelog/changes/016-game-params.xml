@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="016" author="hackathon">
+    <addColumn tableName="game">
+      <column name="auction_poll_interval_ms"                   type="BIGINT"   defaultValueNumeric="250"><constraints nullable="false"/></column>
+      <column name="auction_bid_cooldown_ms"                    type="BIGINT"   defaultValueNumeric="500"><constraints nullable="false"/></column>
+      <column name="auction_max_stores_per_team"                type="INT"      defaultValueNumeric="2"><constraints nullable="false"/></column>
+      <column name="auction_min_bid"                            type="BIGINT"   defaultValueNumeric="1"><constraints nullable="false"/></column>
+      <column name="auction_max_bid"                            type="BIGINT"   defaultValueNumeric="1000000"><constraints nullable="false"/></column>
+      <column name="contract_cancel_penalty_percent"            type="INT"      defaultValueNumeric="20"><constraints nullable="false"/></column>
+      <column name="max_contract_duration_fraction"             type="DOUBLE"   defaultValueNumeric="1.0"><constraints nullable="false"/></column>
+      <column name="initial_rating"                             type="DOUBLE"   defaultValueNumeric="3.0"><constraints nullable="false"/></column>
+      <column name="min_rating"                                 type="DOUBLE"   defaultValueNumeric="0.5"><constraints nullable="false"/></column>
+      <column name="max_rating"                                 type="DOUBLE"   defaultValueNumeric="5.0"><constraints nullable="false"/></column>
+      <column name="demand_per_customer"                        type="DOUBLE"   defaultValueNumeric="1.5"><constraints nullable="false"/></column>
+      <column name="fulfillment_target"                         type="DOUBLE"   defaultValueNumeric="0.8"><constraints nullable="false"/></column>
+      <column name="fulfillment_reward_scale"                   type="DOUBLE"   defaultValueNumeric="0.03"><constraints nullable="false"/></column>
+      <column name="stockout_penalty_scale"                     type="DOUBLE"   defaultValueNumeric="0.125"><constraints nullable="false"/></column>
+      <column name="rating_delta_scale"                         type="DOUBLE"   defaultValueNumeric="0.05"><constraints nullable="false"/></column>
+      <column name="demand_elasticity_k"                        type="DOUBLE"   defaultValueNumeric="3.0"><constraints nullable="false"/></column>
+      <column name="public_store_visibility"                    type="BOOLEAN"  defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="expose_queued_demand"                       type="BOOLEAN"  defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="spectator_price_visibility"                 type="BOOLEAN"  defaultValueBoolean="true"><constraints nullable="false"/></column>
+      <column name="player_store_revenue_visibility"            type="BOOLEAN"  defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="player_store_revenue_summary_visibility"    type="BOOLEAN"  defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="player_supplier_associations_visibility"    type="BOOLEAN"  defaultValueBoolean="true"><constraints nullable="false"/></column>
+    </addColumn>
+  </changeSet>
+
+</databaseChangeLog>

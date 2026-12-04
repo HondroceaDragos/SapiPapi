@@ -1,0 +1,223 @@
+[
+  {
+    "name": "Goldsand Trading Post",
+    "shelfCapacity": 310,
+    "lng": 0.56882,
+    "lat": 0.09165,
+    "zones": [
+      "Drywell Refuge"
+    ]
+  },
+  {
+    "name": "Dustveil Trade Depot",
+    "shelfCapacity": 350,
+    "lng": 0.33627,
+    "lat": 0.16437,
+    "zones": [
+      "Flint Ridge"
+    ]
+  },
+  {
+    "name": "Addax Dry Goods",
+    "shelfCapacity": 310,
+    "lng": 0.49334,
+    "lat": 0.1615,
+    "zones": [
+      "Hoopoe Ridge",
+      "Aloe Refuge"
+    ]
+  },
+  {
+    "name": "Sandgrouse Caravan Market",
+    "shelfCapacity": 310,
+    "lng": 0.60912,
+    "lat": 0.12264,
+    "zones": [
+      "Drywell Refuge"
+    ]
+  },
+  {
+    "name": "Aloe Water Market",
+    "shelfCapacity": 310,
+    "lng": 0.5534,
+    "lat": 0.13835,
+    "zones": [
+      "Aloe Refuge",
+      "Drywell Refuge"
+    ]
+  },
+  {
+    "name": "Sunstone Trading Post",
+    "shelfCapacity": 400,
+    "lng": 0.33548,
+    "lat": 0.25887,
+    "zones": [
+      "Sandgrouse Basin"
+    ]
+  },
+  {
+    "name": "Juniper Water Market",
+    "shelfCapacity": 310,
+    "lng": 0.45721,
+    "lat": 0.13011,
+    "zones": [
+      "Hoopoe Ridge"
+    ]
+  },
+  {
+    "name": "Cinder Night Market",
+    "shelfCapacity": 350,
+    "lng": 0.2915,
+    "lat": 0.14838,
+    "zones": [
+      "Flint Ridge"
+    ]
+  },
+  {
+    "name": "White Cliff Caravan Market",
+    "shelfCapacity": 400,
+    "lng": 0.36001,
+    "lat": 0.23598,
+    "zones": [
+      "Sandgrouse Basin"
+    ]
+  },
+  {
+    "name": "Ginger Salt Shop",
+    "shelfCapacity": 440,
+    "lng": 0.22769,
+    "lat": 0.16459,
+    "zones": [
+      "Sandsong Ridge"
+    ]
+  },
+  {
+    "name": "Basalt Outfitter",
+    "shelfCapacity": 390,
+    "lng": 0.46128,
+    "lat": 0.24666,
+    "zones": [
+      "Sunflare Refuge"
+    ]
+  },
+  {
+    "name": "Duneshade Trade Depot",
+    "shelfCapacity": 220,
+    "lng": 0.52875,
+    "lat": 0.16198,
+    "zones": [
+      "Aloe Refuge"
+    ]
+  },
+  {
+    "name": "Ashfall Waystation",
+    "shelfCapacity": 310,
+    "lng": 0.56755,
+    "lat": 0.23365,
+    "zones": [
+      "Suncrest Reach"
+    ]
+  },
+  {
+    "name": "Gazelle Water Market",
+    "shelfCapacity": 310,
+    "lng": 0.43552,
+    "lat": 0.17351,
+    "zones": [
+      "Hoopoe Ridge"
+    ]
+  },
+  {
+    "name": "Gazelle Supply Counter",
+    "shelfCapacity": 440,
+    "lng": 0.201,
+    "lat": 0.20128,
+    "zones": [
+      "Sandsong Ridge"
+    ]
+  },
+  {
+    "name": "Heat Haze Provision House",
+    "shelfCapacity": 350,
+    "lng": 0.30911,
+    "lat": 0.18127,
+    "zones": [
+      "Flint Ridge"
+    ]
+  },
+  {
+    "name": "Mesquite Market Hall",
+    "shelfCapacity": 390,
+    "lng": 0.45151,
+    "lat": 0.28899,
+    "zones": [
+      "Sunflare Refuge"
+    ]
+  },
+  {
+    "name": "Sandfire Exchange",
+    "shelfCapacity": 440,
+    "lng": 0.24103,
+    "lat": 0.23463,
+    "zones": [
+      "Sandsong Ridge"
+    ]
+  },
+  {
+    "name": "Creosote Dry Goods",
+    "shelfCapacity": 310,
+    "lng": 0.55278,
+    "lat": 0.18614,
+    "zones": [
+      "Aloe Refuge",
+      "Suncrest Reach"
+    ]
+  },
+  {
+    "name": "Badlands Spice Vault",
+    "shelfCapacity": 400,
+    "lng": 0.39773,
+    "lat": 0.2495,
+    "zones": [
+      "Sandgrouse Basin",
+      "Sunflare Refuge"
+    ]
+  },
+  {
+    "name": "Mirage Trading Post",
+    "shelfCapacity": 400,
+    "lng": 0.37636,
+    "lat": 0.20655,
+    "zones": [
+      "Sandgrouse Basin"
+    ]
+  },
+  {
+    "name": "Mesa Salt Shop",
+    "shelfCapacity": 390,
+    "lng": 0.41569,
+    "lat": 0.29551,
+    "zones": [
+      "Sunflare Refuge"
+    ]
+  },
+  {
+    "name": "Gazelle Trading Post",
+    "shelfCapacity": 310,
+    "lng": 0.60784,
+    "lat": 0.20265,
+    "zones": [
+      "Suncrest Reach"
+    ]
+  },
+  {
+    "name": "Malachite Salt Shop",
+    "shelfCapacity": 440,
+    "lng": 0.27038,
+    "lat": 0.19215,
+    "zones": [
+      "Sandsong Ridge",
+      "Flint Ridge"
+    ]
+  }
+]

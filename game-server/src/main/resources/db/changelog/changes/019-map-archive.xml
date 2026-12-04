@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <property name="mapArchiveBinaryType" value="VARBINARY(67108864)" dbms="h2,postgresql"/>
+  <property name="mapArchiveBinaryType" value="BLOB"/>
+  <changeSet id="019" author="hackathon">
+    <addColumn tableName="map">
+      <column name="archive" type="${mapArchiveBinaryType}"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

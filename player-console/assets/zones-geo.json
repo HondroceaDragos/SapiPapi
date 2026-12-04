@@ -1,0 +1,82 @@
+[
+  {
+    "name": "Sandsong Ridge",
+    "population": 450,
+    "c": "#617dd1",
+    "center": [
+      0.23436,
+      0.20128
+    ],
+    "radiusMeters": 6441
+  },
+  {
+    "name": "Flint Ridge",
+    "population": 350,
+    "c": "#99d161",
+    "center": [
+      0.30429,
+      0.18356
+    ],
+    "radiusMeters": 6176
+  },
+  {
+    "name": "Sandgrouse Basin",
+    "population": 400,
+    "c": "#61d1d1",
+    "center": [
+      0.36328,
+      0.23925
+    ],
+    "radiusMeters": 6315
+  },
+  {
+    "name": "Sunflare Refuge",
+    "population": 390,
+    "c": "#d161b5",
+    "center": [
+      0.43197,
+      0.25969
+    ],
+    "radiusMeters": 6289
+  },
+  {
+    "name": "Hoopoe Ridge",
+    "population": 290,
+    "c": "#61d17d",
+    "center": [
+      0.45721,
+      0.16111
+    ],
+    "radiusMeters": 5986
+  },
+  {
+    "name": "Aloe Refuge",
+    "population": 220,
+    "c": "#d16161",
+    "center": [
+      0.52724,
+      0.16186
+    ],
+    "radiusMeters": 5716
+  },
+  {
+    "name": "Drywell Refuge",
+    "population": 290,
+    "c": "#d1b561",
+    "center": [
+      0.58122,
+      0.11334
+    ],
+    "radiusMeters": 5986
+  },
+  {
+    "name": "Suncrest Reach",
+    "population": 290,
+    "c": "#9961d1",
+    "center": [
+      0.57994,
+      0.21195
+    ],
+    "radiusMeters": 5986
+  }
+]

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="010" author="hackathon">
+
+    <!-- Remove orphaned game_id columns from live tables (entities don't map them) -->
+    <dropForeignKeyConstraint baseTableName="shelf_inventory" constraintName="fk_si_game"/>
+    <dropUniqueConstraint tableName="shelf_inventory" constraintName="uq_si_game_store_sku"/>
+    <dropColumn tableName="shelf_inventory" columnName="game_id"/>
+
+    <dropForeignKeyConstraint baseTableName="store_pricing" constraintName="fk_sp_game"/>
+    <dropUniqueConstraint tableName="store_pricing" constraintName="uq_sp_game_store_sku"/>
+    <dropColumn tableName="store_pricing" columnName="game_id"/>
+
+    <!-- Restore original unique constraints on live tables (store-scoped) -->
+    <addUniqueConstraint tableName="shelf_inventory"
+        columnNames="store_id,product_category,quality_tier"
+        constraintName="uq_si_store_sku"/>
+    <addUniqueConstraint tableName="store_pricing"
+        columnNames="store_id,product_category,quality_tier"
+        constraintName="uq_sp_store_sku"/>
+
+    <!-- Snapshot table: inventory at game end, one row per game/store/sku -->
+    <createTable tableName="game_store_inventory">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="game_id" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="store_id" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="product_category" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="quality_tier" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="quantity" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="game_store_inventory" baseColumnNames="game_id"
+        constraintName="fk_gsi_game" referencedTableName="game" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_store_inventory" baseColumnNames="store_id"
+        constraintName="fk_gsi_store" referencedTableName="store" referencedColumnNames="id"/>
+    <addUniqueConstraint tableName="game_store_inventory"
+        columnNames="game_id,store_id,product_category,quality_tier"
+        constraintName="uq_gsi_game_store_sku"/>
+
+    <!-- Snapshot table: pricing at game end, one row per game/store/sku -->
+    <createTable tableName="game_store_pricing">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="game_id" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="store_id" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="product_category" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="quality_tier" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="price" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="game_store_pricing" baseColumnNames="game_id"
+        constraintName="fk_gsp_game" referencedTableName="game" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_store_pricing" baseColumnNames="store_id"
+        constraintName="fk_gsp_store" referencedTableName="store" referencedColumnNames="id"/>
+    <addUniqueConstraint tableName="game_store_pricing"
+        columnNames="game_id,store_id,product_category,quality_tier"
+        constraintName="uq_gsp_game_store_sku"/>
+
+  </changeSet>
+</databaseChangeLog>

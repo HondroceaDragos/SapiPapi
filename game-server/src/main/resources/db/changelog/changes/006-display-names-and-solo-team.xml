@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <changeSet id="006-team-display-names" author="hackathon">
+    <addColumn tableName="team"><column name="display_name" type="VARCHAR(160)"/></addColumn>
+  </changeSet>
+  <changeSet id="006-ruthless-solo-team" author="hackathon" context="@demo">
+    <insert tableName="team">
+      <column name="name" value="Team Theta"/>
+      <column name="display_name" value="Ruthless Solo"/>
+      <column name="api_key_hash" value="f5785ff1c5702d58e38efa9987b64f08b678a51b6e8ab3217c794e5baf5a3d18"/>
+      <column name="balance" value="0"/>
+      <column name="total_revenue" value="0"/>
+    </insert>
+  </changeSet>
+</databaseChangeLog>

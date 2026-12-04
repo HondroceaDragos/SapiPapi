@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="012" author="hackathon">
+    <addColumn tableName="supplier_contract">
+      <column name="submitted_tick" type="BIGINT"/>
+    </addColumn>
+    <addColumn tableName="supplier_contract">
+      <column name="cancelled_tick" type="BIGINT"/>
+    </addColumn>
+
+    <createTable tableName="store_pricing_history">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="store_id" type="BIGINT">
+        <constraints nullable="false" foreignKeyName="fk_sph_store" references="store(id)"/>
+      </column>
+      <column name="product_category" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="quality_tier" type="VARCHAR(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="price" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="tick" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+</databaseChangeLog>

@@ -1,0 +1,36 @@
+main { max-width: 1500px; }
+.results-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.game-picker { padding: 1.25rem; position: sticky; top: 1rem; }
+.picker-heading, .result-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.picker-heading h2, .result-heading h2 { margin: 0; }
+#game-count { color: #94a3b8; font-weight: normal; }
+#games-list { list-style: none; padding: 0; margin: 1rem -0.25rem 0; max-height: 65vh; overflow-y: auto; }
+#games-list li + li { margin-top: 0.5rem; }
+.game-option { width: 100%; text-align: left; padding: 0.9rem; display: grid; gap: 0.5rem; }
+.game-option[aria-pressed="true"] { background: #0c2b3a; border-color: #22d3ee; }
+.game-option-title { display: flex; justify-content: space-between; align-items: start; gap: 0.5rem; }
+.game-name { font-weight: 600; overflow-wrap: anywhere; }
+.game-meta { color: #94a3b8; font-size: 0.75rem; overflow-wrap: anywhere; }
+.status { display: inline-block; flex-shrink: 0; font-size: 0.65rem; font-weight: 600; letter-spacing: 0.03em; border: 1px solid #475569; border-radius: 999px; padding: 0.25rem 0.5rem; color: #cbd5e1; }
+.status-finished { color: #6ee7b7; border-color: #065f46; background: #052e26; }
+.status-cancelled { color: #fda4af; border-color: #9f1239; background: #3b1020; }
+.status-playing, .status-auction { color: #7dd3fc; border-color: #0369a1; background: #082f49; }
+.status-created { color: #fcd34d; border-color: #92400e; background: #3c230b; }
+.result-heading h2 { font-size: 1.3rem; overflow-wrap: anywhere; }
+.game-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1.5rem 0 0; }
+.game-facts dt { color: #94a3b8; font-size: 0.75rem; margin-bottom: 0.3rem; }
+.game-facts dd { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.standings { min-width: 850px; }
+.standings th:not(:nth-child(2)), .standings td:not(:nth-child(2)) { text-align: right; white-space: nowrap; }
+.standings td:nth-child(3) { color: #67e8f9; font-weight: 700; }
+.standings td:nth-child(2) { min-width: 140px; font-weight: 600; }
+summary { cursor: pointer; color: #e6edf3; font-size: 0.95rem; }
+summary:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
+details[open] > summary { margin-bottom: 1rem; }
+.store-result { border-top: 1px solid #2a3240; padding-top: 1rem; margin-top: 1rem; }
+.store-summary-meta { display: block; color: #94a3b8; font-size: 0.8rem; margin: 0.4rem 0 0 1rem; }
+.products, .suppliers { min-width: 550px; }
+.settings td:last-child { text-align: right; }
+.empty-results { border-color: #475569; }
+@media (max-width: 1050px) { .results-grid { grid-template-columns: 250px minmax(0, 1fr); } .game-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 800px) { .results-grid { grid-template-columns: minmax(0, 1fr); } .game-picker { position: static; } #games-list { max-height: 22rem; } .result-heading { align-items: start; } }

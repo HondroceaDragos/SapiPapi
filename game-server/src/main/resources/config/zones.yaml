@@ -1,0 +1,54 @@
+zones:
+  - name: Sandsong Ridge
+    population: 450
+    stores:
+      - Gazelle Supply Counter
+      - Sandfire Exchange
+      - Malachite Salt Shop
+      - Ginger Salt Shop
+  - name: Flint Ridge
+    population: 350
+    stores:
+      - Dustveil Trade Depot
+      - Cinder Night Market
+      - Heat Haze Provision House
+      - Malachite Salt Shop
+  - name: Sandgrouse Basin
+    population: 400
+    stores:
+      - Sunstone Trading Post
+      - White Cliff Caravan Market
+      - Badlands Spice Vault
+      - Mirage Trading Post
+  - name: Sunflare Refuge
+    population: 390
+    stores:
+      - Basalt Outfitter
+      - Mesquite Market Hall
+      - Badlands Spice Vault
+      - Mesa Salt Shop
+  - name: Hoopoe Ridge
+    population: 290
+    stores:
+      - Addax Dry Goods
+      - Juniper Water Market
+      - Gazelle Water Market
+  - name: Aloe Refuge
+    population: 220
+    stores:
+      - Addax Dry Goods
+      - Aloe Water Market
+      - Duneshade Trade Depot
+      - Creosote Dry Goods
+  - name: Drywell Refuge
+    population: 290
+    stores:
+      - Aloe Water Market
+      - Sandgrouse Caravan Market
+      - Goldsand Trading Post
+  - name: Suncrest Reach
+    population: 290
+    stores:
+      - Ashfall Waystation
+      - Creosote Dry Goods
+      - Gazelle Trading Post

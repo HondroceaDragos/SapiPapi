@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Spice Rush — Maps</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: { colors: { ink: { 900: '#0b0f17', 850: '#0d1117', 800: '#161b22', 750: '#1c2230', 700: '#2a3240' } } } }
+      };
+    }
+  </script>
+  <style>
+    html, body { background: #0b0f17; color: #e6edf3; font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 6px; }
+    html { scrollbar-gutter: stable; }
+    body { padding: 1.5rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid #2a3240; }
+  </style>
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body class="min-h-screen bg-ink-900 text-slate-200 antialiased">
+
+  <!-- Login gate -->
+  <div id="login-gate" class="min-h-screen flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl border border-ink-700 bg-ink-800 p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">The Spice Rush</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Admin</p>
+        </div>
+      </div>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500 mb-3" />
+      <p id="login-error" class="text-xs text-red-400 mb-3 hidden">Invalid secret. Try again.</p>
+      <button onclick="submitLogin()"
+        class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2 transition-colors">
+        Unlock
+      </button>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="app" class="hidden mx-auto max-w-screen-lg px-6 py-8">
+
+    <!-- Header -->
+    <header class="flex items-center gap-4 mb-8">
+      <a href="dashboard.html" class="text-slate-500 hover:text-slate-300 transition-colors">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-bold text-white text-sm">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">Maps</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Upload and manage game geography</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Upload form -->
+    <section class="rounded-2xl border border-ink-700 bg-ink-800 p-6 mb-8">
+      <h2 class="text-sm font-semibold text-white mb-4">Upload Map ZIP</h2>
+      <p class="text-xs text-slate-500 mb-4">ZIP must contain: <code class="text-slate-300">map.yaml</code>, <code class="text-slate-300">stores.yaml</code>, <code class="text-slate-300">zones.yaml</code>, <code class="text-slate-300">suppliers.yaml</code></p>
+      <div class="flex flex-wrap gap-3 items-end">
+        <div class="flex-1 min-w-[240px]">
+          <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">ZIP file</label>
+          <input id="map-file" type="file" accept=".zip"
+            class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500 file:mr-2 file:rounded file:border-0 file:bg-emerald-700 file:px-3 file:py-0.5 file:text-xs file:text-white file:cursor-pointer">
+        </div>
+        <button onclick="uploadMap()"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition-colors whitespace-nowrap">
+          Upload
+        </button>
+      </div>
+      <p id="map-msg" class="mt-2 text-xs text-slate-400"></p>
+    </section>
+
+    <!-- Maps list -->
+    <section>
+      <h2 class="text-sm font-semibold text-white mb-3">Available Maps</h2>
+      <div class="rounded-2xl border border-ink-700 bg-ink-800 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-ink-750 text-slate-400">
+            <tr class="text-left text-[11px] uppercase tracking-wider">
+              <th class="px-4 py-2.5">Name</th>
+              <th class="px-4 py-2.5 text-right">Zones</th>
+              <th class="px-4 py-2.5 text-right">Outposts</th>
+              <th class="px-4 py-2.5 text-right">Drills</th>
+              <th class="px-4 py-2.5"></th>
+            </tr>
+          </thead>
+          <tbody id="maps-body" class="divide-y divide-ink-700">
+            <tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const ADMIN_SECRET = () => sessionStorage.getItem('admin_secret') || '';
+
+    function onLogin() {
+      loadMaps();
+    }
+
+    async function loadMaps() {
+      try {
+        const res = await fetch('/admin/maps', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) return;
+        renderMapsTable(await res.json());
+      } catch {}
+    }
+
+    function renderMapsTable(maps) {
+      const body = document.getElementById('maps-body');
+      body.replaceChildren();
+      const cell = (row, value, classes) => {
+        const el = document.createElement('td'); el.className = classes;
+        el.textContent = String(value ?? ''); row.append(el); return el;
+      };
+      if (!maps.length) {
+        const row = document.createElement('tr');
+        cell(row, 'No maps yet.', 'px-4 py-6 text-center text-slate-500').colSpan = 5;
+        body.append(row);
+        return;
+      }
+      for (const m of maps) {
+        const row = document.createElement('tr'); row.className = 'hover:bg-ink-750/50';
+        const name = cell(row, m.name, 'px-4 py-2.5 font-medium text-white');
+        if (m.description) {
+          const description = document.createElement('span');
+          description.className = 'ml-2 text-xs text-slate-500';
+          description.textContent = m.description; name.append(description);
+        }
+        for (const value of [m.zoneCount, m.storeCount, m.supplierCount])
+          cell(row, value, 'px-4 py-2.5 text-right tabular-nums text-slate-300');
+        const actions = cell(row, '', 'px-4 py-2.5 text-right');
+        if (m.name === 'Default') {
+          const label = document.createElement('span'); label.className = 'text-xs text-slate-600'; label.textContent = 'Default'; actions.append(label);
+        } else {
+          const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Delete';
+          remove.className = 'text-xs text-red-400 hover:text-red-300 transition-colors';
+          remove.addEventListener('click', () => deleteMap(m.id, m.name)); actions.append(remove);
+        }
+        body.append(row);
+      }
+    }
+
+    async function uploadMap() {
+      const msg = document.getElementById('map-msg');
+      const fileInput = document.getElementById('map-file');
+      const file = fileInput.files[0];
+      if (!file) { msg.className = 'mt-2 text-xs text-red-400'; msg.textContent = 'Select a ZIP file first.'; return; }
+      msg.className = 'mt-2 text-xs text-slate-400';
+      msg.textContent = 'Uploading…';
+      const form = new FormData();
+      form.append('file', file);
+      try {
+        const res = await fetch('/admin/map/upload', {
+          method: 'POST',
+          headers: { 'X-Admin-Secret': ADMIN_SECRET() },
+          body: form
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          msg.className = 'mt-2 text-xs text-emerald-400';
+          msg.textContent = `Map "${data.name}" uploaded (id=${data.mapId}).`;
+          fileInput.value = '';
+          loadMaps();
+        } else {
+          msg.className = 'mt-2 text-xs text-red-400';
+          msg.textContent = 'Error: ' + (data.error || data.message || JSON.stringify(data));
+        }
+      } catch (e) {
+        msg.className = 'mt-2 text-xs text-red-400';
+        msg.textContent = 'Error: ' + e.message;
+      }
+    }
+
+    async function deleteMap(id, name) {
+      if (!confirm(`Delete map "${name}"? This will also remove its zones, stores, and suppliers.`)) return;
+      const msg = document.getElementById('map-msg');
+      msg.className = 'mt-2 text-xs text-slate-400';
+      msg.textContent = 'Deleting…';
+      try {
+        const res = await fetch(`/admin/map/${id}`, {
+          method: 'DELETE',
+          headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+        });
+        if (res.ok) {
+          msg.className = 'mt-2 text-xs text-emerald-400';
+          msg.textContent = `Map "${name}" deleted.`;
+          loadMaps();
+        } else {
+          const d = await res.json().catch(() => ({}));
+          msg.className = 'mt-2 text-xs text-red-400';
+          msg.textContent = 'Error: ' + (d.error || res.statusText);
+        }
+      } catch (e) {
+        msg.className = 'mt-2 text-xs text-red-400';
+        msg.textContent = 'Error: ' + e.message;
+      }
+    }
+  </script>
+  <script src="admin-auth.js"></script>
+</body>

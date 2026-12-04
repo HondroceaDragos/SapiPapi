@@ -1,0 +1,41 @@
+/* Shared desert palette for the organizer console. */
+html, body {
+  background: #17120e;
+  color: #f3e5cb;
+}
+body {
+  background-image: radial-gradient(ellipse at top right, #78491d22, transparent 55%);
+}
+body.bg-ink-900, body .bg-ink-900 { background-color: #17120e; }
+body .bg-ink-850 { background-color: #1d1711; }
+body .bg-ink-800 { background-color: #241c14; }
+body .bg-ink-750 { background-color: #30251a; }
+body .border-ink-700,
+body .divide-ink-700 > :not([hidden]) ~ :not([hidden]) { border-color: #51402c; }
+body .text-slate-200 { color: #f3e5cb; }
+body .text-slate-300 { color: #dfcbae; }
+body .text-slate-400 { color: #bda88a; }
+body .text-slate-500 { color: #aa9579; }
+body .bg-sky-600 { background-color: #955920; }
+body .bg-sky-600:hover { background-color: #ae6c2c; }
+body .text-sky-300,
+body .text-sky-400 { color: #efbd77; }
+body .from-sky-500 { --tw-gradient-from: #dba35c; }
+body .to-indigo-600 { --tw-gradient-to: #91571f; }
+body .panel { background: #241c14; border-color: #51402c; }
+body .panel p, body .panel th, body .team-identity, body #team-count { color: #bda88a; }
+body .panel label { color: #dfcbae; }
+body .panel a { color: #efbd77; }
+body .panel input, body .panel select { background: #17120e; border-color: #51402c; }
+body .panel button { background: #30251a; border-color: #51402c; }
+body .panel button:hover { background: #44331f; }
+body .panel .primary { background: #955920; }
+body .panel .primary:hover { background: #ae6c2c; }
+body .panel th, body .panel td { border-color: #51402c; }
+body .credentials-scroll th, body .roster th { background: #241c14; }
+body .panel .error { color: #f87171; }
+body .panel .success { color: #6ee7b7; }
+body input:focus-visible,
+body select:focus-visible,
+body button:focus-visible,
+body a:focus-visible { outline: 2px solid #efbd77; outline-offset: 3px; }

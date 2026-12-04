@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>The Spice Rush — House Management</title>
+  <link rel="stylesheet" href="teams.css">
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body>
+  <div id="login-gate" class="login-gate">
+    <section class="panel login-panel" aria-labelledby="login-title">
+      <h1 id="login-title">The Spice Rush</h1>
+      <p>Admin Console</p>
+      <label for="secret-input">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret">
+      <p id="login-error" class="error hidden">Invalid secret. Try again.</p>
+      <button id="login-button" class="primary" type="button">Unlock</button>
+    </section>
+  </div>
+
+  <main id="app" class="hidden">
+    <header>
+      <a href="dashboard.html">← Dashboard</a>
+      <h1>House Management</h1>
+      <p>Add houses, then select them in <a href="game-management.html">Game Management</a>.</p>
+    </header>
+
+    <p id="teams-message" class="hidden" role="status" aria-live="polite"></p>
+
+    <section id="credentials-panel" class="panel hidden" aria-labelledby="credentials-title">
+      <h2 id="credentials-title">API key</h2>
+      <p>Save these credentials now and share each key privately with its house. Keys are shown only after creation and cannot be retrieved again.</p>
+      <div id="single-credentials">
+        <label for="team-key">API key</label>
+        <input id="team-key" class="credential" type="password" readonly autocomplete="off" spellcheck="false">
+      </div>
+      <div id="bulk-credentials" class="table-scroll credentials-scroll hidden">
+        <table class="keys-table">
+          <thead><tr><th scope="col">House name</th><th scope="col">API key</th></tr></thead>
+          <tbody id="batch-keys-body"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="toggle-key" type="button" aria-pressed="false">Show</button>
+        <button id="copy-key" type="button">Copy key</button>
+        <button id="dismiss-key" type="button">Dismiss</button>
+      </div>
+    </section>
+
+    <section id="bulk-delete-results" class="panel hidden" aria-labelledby="bulk-delete-title">
+      <h2 id="bulk-delete-title">Houses kept</h2>
+      <p>These houses were kept because deletion validation blocked them.</p>
+      <div class="table-scroll results-scroll"><table>
+        <thead><tr><th scope="col">House</th><th scope="col">Reason</th></tr></thead>
+        <tbody id="bulk-delete-body"></tbody>
+      </table></div>
+    </section>
+
+    <div class="management-grid">
+      <div>
+      <section class="panel" aria-labelledby="new-team-title">
+        <h2 id="new-team-title">Add House</h2>
+        <form id="team-form" autocomplete="off">
+          <label for="team-name">House name</label>
+          <input id="team-name" name="team-name" type="text" required maxlength="80" placeholder="e.g. House Emberwell" aria-describedby="name-help">
+          <p id="name-help" class="help">Up to 40 characters. Use Spectator to add a read-only spectator account.</p>
+          <p class="help">A secure API key is generated automatically and shown once after creation. Save it before leaving this page.</p>
+          <button id="create-team" class="primary" type="submit">Add house</button>
+        </form>
+      </section>
+      <section class="panel" aria-labelledby="named-team-title">
+        <h2 id="named-team-title">Create houses with specific names</h2>
+        <form id="named-team-form" autocomplete="off">
+          <label for="team-names">House names</label>
+          <textarea id="team-names" name="team-names" rows="8" required spellcheck="false" placeholder="House Emberwell&#10;House Solara&#10;House Northwind" aria-describedby="names-help"></textarea>
+          <p id="names-help" class="help">Enter one name per line, up to 30 houses per batch. Blank lines are ignored. Names follow the same rules as Add House, with up to 40 characters each.</p>
+          <p class="help">All names and API keys are shown once, with Show all and Copy all. If any name is invalid or already used, no houses are created.</p>
+          <button id="create-named-teams" class="primary" type="submit">Create named houses</button>
+        </form>
+      </section>
+      <section class="panel" aria-labelledby="bulk-team-title">
+        <h2 id="bulk-team-title">Create random houses</h2>
+        <form id="bulk-team-form" autocomplete="off">
+          <label for="team-quantity">Number of houses</label>
+          <input id="team-quantity" type="number" min="1" max="1000" step="1" value="10" required aria-describedby="quantity-help">
+          <p id="quantity-help" class="help">Create 1–1,000 player houses per batch with random names. All names and API keys are shown once; Copy all copies a JSON array of names and keys for your bots.</p>
+          <button id="create-teams" class="primary" type="submit">Create houses</button>
+        </form>
+      </section>
+      </div>
+
+      <section class="panel roster" aria-labelledby="roster-title">
+        <div class="roster-heading">
+          <h2 id="roster-title">Houses <span id="team-count"></span></h2>
+          <div class="roster-actions">
+            <button id="refresh-teams" type="button">Refresh</button>
+            <button id="reset-all-keys" type="button" disabled>Reset all keys</button>
+            <button id="delete-all-teams" type="button" class="danger" disabled>Delete all houses</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">House</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="teams-body"><tr><td colspan="4">Unlock to load houses.</td></tr></tbody>
+          </table>
+        </div>
+        <p class="help">Identified means the house checked in to the lobby. It does not enable or disable access. Houses with saved game activity, a current game, or a live connection cannot be deleted.</p>
+        <p class="help">Delete all houses permanently removes eligible houses and revokes their keys. Houses blocked by validation are kept and listed with their reasons.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="teams.js"></script>
+  <script src="admin-auth.js"></script>
+</body>
+</html>

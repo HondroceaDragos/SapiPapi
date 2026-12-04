@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="017" author="hackathon">
+    <!-- Nullable until final results are captured; existing games have no saved results. -->
+    <addColumn tableName="game_team_state">
+      <column name="final_score" type="BIGINT"/>
+      <column name="inventory_value" type="BIGINT"/>
+      <column name="contract_refund_value" type="BIGINT"/>
+      <column name="team_name" type="VARCHAR(100)"/>
+    </addColumn>
+  </changeSet>
+
+</databaseChangeLog>

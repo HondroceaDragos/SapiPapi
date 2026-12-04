@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="002" author="hackathon">
+    <!-- Local demo credentials only; store SHA-256 of the documented zero-padded keys. -->
+    <insert tableName="team"><column name="name" value="Team Alpha"/><column name="api_key_hash" value="903ee5ef580db7f446d9ba92e6f3ba321199c3b95670a3e6318b07f2aaabfd4f"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Team Beta"/><column name="api_key_hash" value="1afc49c4e0788eb29f27df72486eaf4bdd3e46f8c386c39c1bfa2f7afa475769"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Team Gamma"/><column name="api_key_hash" value="7afc0ef46f3777a0bda4e515469b46cd4bf97a3a739de14fe4cf26ec4f232ca9"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Team Delta"/><column name="api_key_hash" value="892334245852d603b76b1211ba34a9c90974b38008ed455861e042ee3caa2ff6"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Team Epsilon"/><column name="api_key_hash" value="4551ad45e64ca810eb5f54ca4a1d675645d670e8d3a83c1d52fc9885907f8abe"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Spectator"/><column name="api_key_hash" value="580915f9284664661839bc3d7352bb14b50f1da5035ca7d78ba10d4527d7970c"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+  </changeSet>
+</databaseChangeLog>

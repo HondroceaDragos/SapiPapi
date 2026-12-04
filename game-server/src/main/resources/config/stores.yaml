@@ -1,0 +1,49 @@
+stores:
+  - name: Goldsand Trading Post
+    shelfCapacity: 310
+  - name: Dustveil Trade Depot
+    shelfCapacity: 350
+  - name: Addax Dry Goods
+    shelfCapacity: 310
+  - name: Sandgrouse Caravan Market
+    shelfCapacity: 310
+  - name: Aloe Water Market
+    shelfCapacity: 310
+  - name: Sunstone Trading Post
+    shelfCapacity: 400
+  - name: Juniper Water Market
+    shelfCapacity: 310
+  - name: Cinder Night Market
+    shelfCapacity: 350
+  - name: White Cliff Caravan Market
+    shelfCapacity: 400
+  - name: Ginger Salt Shop
+    shelfCapacity: 440
+  - name: Basalt Outfitter
+    shelfCapacity: 390
+  - name: Duneshade Trade Depot
+    shelfCapacity: 220
+  - name: Ashfall Waystation
+    shelfCapacity: 310
+  - name: Gazelle Water Market
+    shelfCapacity: 310
+  - name: Gazelle Supply Counter
+    shelfCapacity: 440
+  - name: Heat Haze Provision House
+    shelfCapacity: 350
+  - name: Mesquite Market Hall
+    shelfCapacity: 390
+  - name: Sandfire Exchange
+    shelfCapacity: 440
+  - name: Creosote Dry Goods
+    shelfCapacity: 310
+  - name: Badlands Spice Vault
+    shelfCapacity: 400
+  - name: Mirage Trading Post
+    shelfCapacity: 400
+  - name: Mesa Salt Shop
+    shelfCapacity: 390
+  - name: Gazelle Trading Post
+    shelfCapacity: 310
+  - name: Malachite Salt Shop
+    shelfCapacity: 440

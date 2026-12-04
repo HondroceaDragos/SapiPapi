@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Spice Rush — House Console</title>
+  <link rel="stylesheet" href="../map-renderer/map.css">
+  <link rel="stylesheet" href="../map-renderer/themes/city.css">
+  <link rel="stylesheet" href="../map-renderer/themes/the-descent.css">
+  <link rel="stylesheet" href="../map-renderer/themes/desert-planet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="desert-planet">
+  <main id="login" class="login">
+    <span class="eyebrow">The Spice Rush</span><h1>House Console</h1>
+    <p class="muted">Connect with a house key, spectator key or admin secret.</p>
+    <label class="field">API key or admin secret <input id="apiKey" type="password" placeholder="Your key or secret" autocomplete="off"></label>
+    <button id="connect" class="primary wide">Connect to game</button>
+    <p id="loginErr" class="err" role="status"></p>
+    <p id="local-keys" class="muted small" hidden>Local seeded keys: alpha-key-0000000100000000000000 · beta-key-00000000200000000000000 · gamma-key-0000000300000000000000 · delta-key-0000000400000000000000 · epsilon-key-00000050000000000000</p>
+  </main>
+
+  <div id="console" class="console" hidden>
+    <header class="topbar"><div class="brand"><span class="brand-mark">S</span><div><strong>The Spice Rush</strong><span class="muted">House console</span></div></div>
+      <nav class="page-nav" aria-label="Console pages"><button id="page-play" type="button" aria-controls="session-grid" aria-current="page">Play</button><button id="page-leaderboards" type="button" aria-controls="leaderboards-page">Leaderboards</button></nav>
+      <div id="admin" class="organizer"></div>
+      <div id="session-status" class="session-status" aria-label="Game status"></div>
+      <label class="theme-picker">Theme <select id="theme" aria-label="Visual theme"><option value="auto">Auto</option><option value="dark">Dark</option><option value="city">City</option><option value="descent">Orbital Tactical</option><option value="desert-planet">Spice Atlas</option></select></label>
+    </header>
+    <main id="session-grid" class="session-grid">
+      <section id="lobby" class="phase-screen card" hidden></section>
+      <div id="map-panel" class="retail-map">
+        <canvas id="map" aria-label="Spice Basin outposts map. Drag or use arrow keys to pan, plus and minus to zoom, Home to reset."></canvas>
+        <div class="atlas-map-ornaments" aria-hidden="true"><span class="atlas-corner-tl"></span><span class="atlas-corner-tr"></span><span class="atlas-corner-br"></span><span class="atlas-corner-bl"></span></div>
+        <div id="map-controls"></div>
+      </div>
+      <aside id="side">
+        <section id="auction-queue" class="card queue-column" hidden></section>
+        <section id="auction" class="card" hidden></section>
+        <div id="player-controls" class="card player-controls">
+          <div id="banner" class="banner" aria-label="Live house status"></div>
+          <section id="stores" hidden></section>
+          <section id="management" class="management" hidden></section>
+        </div>
+      </aside>
+      <section id="leaderboard" class="phase-screen card results" hidden></section>
+    </main>
+    <main id="leaderboards-page" class="leaderboards-page" aria-labelledby="leaderboards-title" hidden></main>
+    <details id="log-panel" class="log-drawer"><summary>API request log <span class="muted">Inspect your recent actions</span></summary><div id="log"></div></details>
+  </div>
+
+  <dialog id="store-detail" aria-labelledby="store-detail-title">
+    <header class="store-dialog-header"><div><span class="eyebrow">Outpost overview</span><h2 id="store-detail-title" data-store-title></h2></div><button class="sec" data-store-close autofocus>Close</button></header>
+    <div data-store-body></div>
+    <div data-store-actions hidden></div>
+    <div class="row"><button class="sec" data-store-retry hidden>Retry loading details</button><button class="primary" data-store-manage hidden>Manage outpost →</button></div>
+  </dialog>
+  <dialog id="supplier-detail" aria-labelledby="supplier-detail-title">
+    <header class="store-dialog-header"><div><span class="eyebrow">Drill overview</span><h2 id="supplier-detail-title" data-supplier-title></h2></div><button class="sec" data-supplier-close autofocus>Close</button></header>
+    <div data-supplier-body></div>
+  </dialog>
+  <script src="../admin/game-configuration.js"></script>
+  <script type="module" src="js/app.mjs"></script>
+</body>
+</html>

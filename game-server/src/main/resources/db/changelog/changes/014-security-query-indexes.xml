@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <changeSet id="014-security-query-indexes" author="codex">
+    <createIndex tableName="supplier_contract" indexName="idx_contract_team_status">
+      <column name="team_id"/><column name="status"/><column name="id"/>
+    </createIndex>
+    <createIndex tableName="store_pricing_history" indexName="idx_pricing_history_variant">
+      <column name="store_id"/><column name="product_category"/><column name="quality_tier"/><column name="id"/>
+    </createIndex>
+  </changeSet>
+</databaseChangeLog>

@@ -1,0 +1,119 @@
+spring:
+  application:
+    name: retail-sim
+  servlet:
+    multipart:
+      # Map uploads include both generated geometry and the outline snapshot.
+      max-file-size: 64MB
+      max-request-size: 64MB
+  devtools:
+    restart:
+      enabled: false
+    livereload:
+      enabled: false
+  datasource:
+    hikari:
+      connection-timeout: 3000
+      # The scheduled tick + auction threads each hold a connection for a whole transaction while
+      # ~20 team request threads + spectator + admin also need one. Size the pool above the default
+      # 10 so request threads don't starve behind the game-loop transactions.
+      maximum-pool-size: 30
+      minimum-idle: 10
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    contexts: production
+
+server:
+  servlet:
+    session:
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: strict
+
+admin:
+  secret: ${ADMIN_SECRET:}
+
+sse:
+  # Pending events per identity; overflow disconnects that slow stream to bound memory.
+  sse-queue-capacity: ${SSE_QUEUE_CAPACITY:32}
+  # Disconnect a stream whose event write takes longer than 2 seconds.
+  sse-send-timeout-ms: ${SSE_SEND_TIMEOUT_MS:2000}
+
+security:
+  # Rates apply in every profile, per server instance. Validate these starting budgets with 20 bots.
+  # Writes use request and mutation tokens; team/invalid admin calls also use IP authentication tokens.
+  # Buckets start full and refill continuously, with no reset at tick/second/minute boundaries.
+  # Exhausted budgets return HTTP 429 with Retry-After; rejected game actions still consume tokens.
+  # JSON request body cap: 64 KiB; oversized bodies return 413. Multipart uploads have separate limits.
+  max-json-bytes: ${SECURITY_MAX_JSON_BYTES:65536}
+  # Global SSE identity/writer cap, including admin/spectator; full returns 503.
+  # One stream per identity: opening another with the same credentials replaces the first.
+  max-stream-identities: ${SECURITY_MAX_STREAM_IDENTITIES:64}
+  # Close each stream after 30 minutes; clients must reconnect for a fresh snapshot.
+  stream-lifetime-ms: ${SECURITY_STREAM_LIFETIME_MS:1800000}
+  # Send a heartbeat every 15 seconds to detect disconnected or slow clients.
+  stream-heartbeat-ms: ${SECURITY_STREAM_HEARTBEAT_MS:15000}
+  # Per identity: 12 initial opens/reconnects per minute, burst 12; each rebuilds a snapshot.
+  # Stream opens also use request tokens; team streams use IP authentication; SSE events use none.
+  reconnects-per-minute: ${SECURITY_RECONNECTS_PER_MINUTE:12}
+  # Maximum entries per limiter: teams/IPs use separate budgets, so this is not a team count.
+  # At capacity, reclaim entries idle over 2 minutes; new budgets get 429 if still full.
+  max-tracked-clients: ${SECURITY_MAX_TRACKED_CLIENTS:512}
+  # Requests/s per team (admin separate), burst 2x this setting; reads, writes and stream opens share it.
+  # All bots using the same team share its allowance; total team traffic grows with team count.
+  requests-per-second: ${SECURITY_REQUESTS_PER_SECOND:1000}
+  # Additional writes/s per team/admin, burst 2x this setting; methods other than GET/HEAD/OPTIONS.
+  # A 2-second tick allows sustained refill of 2x this setting across contracts, cancellations, pricing and bids.
+  # Writes also use the total request allowance; bids separately obey auctionBidCooldownMs.
+  mutations-per-second: ${SECURITY_MUTATIONS_PER_SECOND:100}
+  # Credential checks/s per socket IP, burst 2x this setting; Server may expose one IP for all teams.
+  # Verified admin secrets bypass this budget; wrong/missing admin secrets and team keys consume it.
+  # Runs before team-key DB lookup; verified admins still use their separate request/write limits.
+  # Primary authentication ceiling behind a shared proxy IP. The server game-host gateway
+  # safety net is higher (6000/s, burst 12000) than this budget plus admin requests.
+  # Gateway tokens also count app-rejected traffic, so this does not guarantee admin access.
+  authentication-attempts-per-ip-per-second: ${SECURITY_AUTHENTICATION_ATTEMPTS_PER_IP_PER_SECOND:4000}
+  # Per socket IP: 30 failed credential checks/minute, burst 30; valid credentials skip this budget.
+  # Invalid team-key DB lookup happens before this check.
+  failed-authentication-per-ip-per-minute: ${SECURITY_FAILED_AUTHENTICATION_PER_IP_PER_MINUTE:30}
+  # Per team: total contracts since game reset, including cancelled/expired; full rejects new ones with 429.
+  max-contracts-per-team: ${SECURITY_MAX_CONTRACTS_PER_TEAM:5000}
+  # Per team: combined QUEUED + ACTIVE contracts; full rejects new ones with 429.
+  max-live-contracts-per-team: ${SECURITY_MAX_LIVE_CONTRACTS_PER_TEAM:256}
+  # Retain the latest changed prices per store/product/quality; older history is pruned.
+  pricing-history-per-variant: ${SECURITY_PRICING_HISTORY_PER_VARIANT:512}
+
+management:
+  metrics:
+    distribution:
+      percentiles:
+        game.request.duration: 0.5,0.95,0.99
+        game.tick.duration: 0.5,0.95,0.99
+        game.lock.wait: 0.5,0.95,0.99
+        game.sse.send.duration: 0.5,0.95,0.99
+  server:
+    port: 8080
+  endpoints:
+    web:
+      base-path: /
+      path-mapping:
+        health: health
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  file:
+    name: logs/game-server.log
+  level:
+    root: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [game=%X{game} tick=%X{tick} team=%X{team} request=%X{request}] %-5level %logger{36} - %msg%n"
+    file: "${logging.pattern.console}"

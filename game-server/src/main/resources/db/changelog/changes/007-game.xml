@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="005" author="hackathon">
+
+    <!-- game -->
+    <createTable tableName="game">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="starting_balance" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="tick_interval_ms" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="playing_duration_minutes" type="INT"><constraints nullable="false"/></column>
+      <column name="auction_round_duration_seconds" type="INT"><constraints nullable="false"/></column>
+      <column name="current_tick" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+      <column name="started_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="finished_at" type="TIMESTAMP WITH TIME ZONE"/>
+    </createTable>
+
+    <!-- game_team_state -->
+    <createTable tableName="game_team_state">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="game_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="team_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="balance" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="total_revenue" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="active" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="game_team_state" columnNames="game_id,team_id"
+        constraintName="uq_gts_game_team"/>
+    <addForeignKeyConstraint baseTableName="game_team_state" baseColumnNames="game_id"
+        constraintName="fk_gts_game" referencedTableName="game" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_team_state" baseColumnNames="team_id"
+        constraintName="fk_gts_team" referencedTableName="team" referencedColumnNames="id"/>
+
+    <!-- game_store_state -->
+    <createTable tableName="game_store_state">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="game_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="owner_id" type="BIGINT"/>
+      <column name="current_rating" type="DOUBLE"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="game_store_state" columnNames="game_id,store_id"
+        constraintName="uq_gss_game_store"/>
+    <addForeignKeyConstraint baseTableName="game_store_state" baseColumnNames="game_id"
+        constraintName="fk_gss_game" referencedTableName="game" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_store_state" baseColumnNames="store_id"
+        constraintName="fk_gss_store" referencedTableName="store" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_store_state" baseColumnNames="owner_id"
+        constraintName="fk_gss_owner" referencedTableName="team" referencedColumnNames="id"/>
+
+    <!-- game_supplier_state -->
+    <createTable tableName="game_supplier_state">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="game_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="supplier_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="used_capacity" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="game_supplier_state" columnNames="game_id,supplier_id"
+        constraintName="uq_gsup_game_supplier"/>
+    <addForeignKeyConstraint baseTableName="game_supplier_state" baseColumnNames="game_id"
+        constraintName="fk_gsup_game" referencedTableName="game" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="game_supplier_state" baseColumnNames="supplier_id"
+        constraintName="fk_gsup_supplier" referencedTableName="supplier" referencedColumnNames="id"/>
+
+  </changeSet>
+</databaseChangeLog>

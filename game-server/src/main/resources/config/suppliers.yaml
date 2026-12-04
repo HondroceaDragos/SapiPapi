@@ -1,0 +1,36 @@
+suppliers:
+  - name: Amber Supply Cooperative
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 746
+  - name: Sandfire Spice Company
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 593
+  - name: Lantern Carriers
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 724
+  - name: Mirage Caravan
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 621
+  - name: Saltglass Supply Cooperative
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 757
+  - name: Dawnfire Caravan
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 793
+  - name: Frankincense Trade Combine
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 793

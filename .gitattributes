@@ -1,0 +1,2 @@
+# Bash scripts must retain Linux line endings for WSL.
+*.sh text eol=lf

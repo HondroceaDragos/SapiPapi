@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Spice Rush — Competition Leaderboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: { colors: { ink: { 900: '#0b0f17', 850: '#0d1117', 800: '#161b22', 750: '#1c2230', 700: '#2a3240' } } } }
+      };
+    }
+  </script>
+  <style>
+    html, body { background: #0b0f17; color: #e6edf3; font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 6px; }
+    body { padding: 1.5rem; }
+    .rank-1 td:first-child { color: #fbbf24; font-weight: 700; }
+    .rank-2 td:first-child { color: #94a3b8; font-weight: 700; }
+    .rank-3 td:first-child { color: #c2763b; font-weight: 700; }
+    .col-overall { color: #38bdf8; font-weight: 600; }
+    .badge-live { display: inline-block; background: #064e3b; color: #34d399; border-radius: 4px; font-size: 0.65rem; padding: 0 4px; margin-left: 4px; vertical-align: middle; }
+    .badge-dns  { display: inline-block; background: rgba(245,158,11,.12); color: #fbbf24; border-radius: 4px; font-size: 0.65rem; padding: 0 4px; margin-left: 4px; vertical-align: middle; }
+    .badge-dnq  { display: inline-block; background: rgba(249,115,22,.12); color: #fb923c; border-radius: 4px; font-size: 0.65rem; padding: 0 4px; margin-left: 4px; vertical-align: middle; }
+    .badge-dsq  { display: inline-block; background: rgba(239,68,68,.12);  color: #f87171; border-radius: 4px; font-size: 0.65rem; padding: 0 4px; margin-left: 4px; vertical-align: middle; cursor: help; }
+    .row-special td { opacity: 0.65; }
+  </style>
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body class="min-h-screen bg-ink-900 text-slate-200 antialiased">
+
+  <!-- Login gate -->
+  <div id="login-gate" class="min-h-screen flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl border border-ink-700 bg-ink-800 p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">The Spice Rush</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Admin</p>
+        </div>
+      </div>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500 mb-3" />
+      <p id="login-error" class="text-xs text-red-400 mb-3 hidden">Invalid secret. Try again.</p>
+      <button onclick="submitLogin()"
+        class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2 transition-colors">
+        Unlock
+      </button>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="app" class="hidden mx-auto max-w-screen-xl px-4 py-10">
+
+    <!-- Header -->
+    <header class="flex items-center gap-4 mb-8">
+      <a href="dashboard.html" class="text-slate-400 hover:text-white transition-colors" title="Back to dashboard">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-fuchsia-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight text-white leading-none">Competition Leaderboard</h1>
+          <p class="text-xs text-slate-500 mt-0.5">House rankings across all rounds in a competition</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Controls -->
+    <div class="flex flex-wrap items-center gap-3 mb-6">
+      <select id="comp-select"
+        class="rounded-lg border border-ink-700 bg-ink-800 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-fuchsia-500 min-w-52"
+        onchange="onSelectChange()">
+        <option value="">— select a competition —</option>
+      </select>
+      <button onclick="refresh()"
+        class="rounded-lg bg-ink-700 hover:bg-ink-750 border border-ink-700 text-slate-200 text-sm px-4 py-2 transition-colors flex items-center gap-2">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+        </svg>
+        Refresh
+      </button>
+      <a href="competition-setup.html"
+        class="text-sm text-fuchsia-400 hover:text-fuchsia-300 underline transition-colors">Edit competition labels</a>
+    </div>
+
+    <!-- Leaderboard area -->
+    <div id="leaderboard-area">
+      <div class="text-center text-slate-500 py-16">Select a competition to view the leaderboard.</div>
+    </div>
+
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function fmt(n) {
+      if (n == null) return '<span class="text-slate-600">—</span>';
+      return Number(n).toLocaleString();
+    }
+
+    async function loadLabels() {
+      try {
+        const res = await fetch('/admin/competitions', { headers: { 'X-Admin-Secret': getSecret() } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const labels = await res.json();
+        const sel = document.getElementById('comp-select');
+        const current = sel.value;
+        sel.innerHTML = '<option value="">— select a competition —</option>';
+        labels.forEach(l => {
+          const opt = document.createElement('option');
+          opt.value = l;
+          opt.textContent = l;
+          if (l === current) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        if (!current && labels.length > 0) {
+          sel.value = labels[0];
+          await loadClassification(labels[0]);
+        } else if (current) {
+          await loadClassification(current);
+        } else {
+          document.getElementById('leaderboard-area').innerHTML =
+            '<div class="text-center text-slate-500 py-16">No competitions configured yet. ' +
+            'Assign competition labels to games in <a href="competition-setup.html" class="text-fuchsia-400 underline">Competition Setup</a>.</div>';
+        }
+      } catch (e) {
+        document.getElementById('leaderboard-area').innerHTML =
+          `<div class="text-center text-red-400 py-16">Failed to load competitions: ${esc(e.message)}</div>`;
+      }
+    }
+
+    async function loadClassification(label) {
+      const area = document.getElementById('leaderboard-area');
+      area.innerHTML = '<div class="text-center text-slate-500 py-16">Loading…</div>';
+      try {
+        const res = await fetch('/admin/competitions/' + encodeURIComponent(label) + '/classification',
+          { headers: { 'X-Admin-Secret': getSecret() } });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || 'HTTP ' + res.status);
+        }
+        const data = await res.json();
+        renderLeaderboard(data);
+      } catch (e) {
+        area.innerHTML = `<div class="text-center text-red-400 py-16">Failed to load classification: ${esc(e.message)}</div>`;
+      }
+    }
+
+    function statusBadge(status, dsqReason) {
+      if (!status) return '';
+      if (status === 'DNS') return '<span class="badge-dns">DNS</span>';
+      if (status === 'DNQ') return '<span class="badge-dnq">DNQ</span>';
+      if (status === 'DSQ') {
+        const title = dsqReason ? ` title="${esc(dsqReason)}"` : '';
+        return `<span class="badge-dsq"${title}>DSQ</span>`;
+      }
+      return '';
+    }
+
+    function renderLeaderboard(data) {
+      if (!data.standings || data.standings.length === 0) {
+        document.getElementById('leaderboard-area').innerHTML =
+          '<div class="text-center text-slate-500 py-16">No house data available for this competition yet.</div>';
+        return;
+      }
+
+      const rounds = data.rounds;
+      const colCount = 2 + rounds.length + 1; // rank + team + rounds + overall
+
+      // Build header
+      let headerCells = '<th class="px-4 py-3 text-left w-12">#</th><th class="px-4 py-3 text-left">House</th>';
+      rounds.forEach(r => {
+        const isLive = r.status === 'PLAYING';
+        headerCells += `<th class="px-4 py-3 text-right whitespace-nowrap">
+          ${esc(r.gameName)}${isLive ? '<span class="badge-live">live</span>' : ''}
+        </th>`;
+      });
+      headerCells += '<th class="px-4 py-3 text-right col-overall">Overall</th>';
+
+      const standings = data.standings;
+      const hasSpecial = standings.some(r => r.classificationStatus != null);
+      const normalTeams = standings.filter(r => r.classificationStatus == null);
+      const specialTeams = standings.filter(r => r.classificationStatus != null);
+
+      // Compute ranks for normal teams only
+      let rank = 0, prev = null;
+      let bodyRows = normalTeams.map((row, idx) => {
+        if (row.overallScore !== prev) rank = idx + 1;
+        prev = row.overallScore;
+        const rankClass = rank === 1 ? 'rank-1' : rank === 2 ? 'rank-2' : rank === 3 ? 'rank-3' : '';
+
+        let cells = `<td class="px-4 py-3 tabular-nums">${rank}</td>`;
+        cells += `<td class="px-4 py-3 font-medium text-white">${esc(row.teamName)}</td>`;
+        row.roundScores.forEach(rs => {
+          let val = rs.score != null ? Number(rs.score).toLocaleString() : '<span class="text-slate-600">—</span>';
+          if (rs.inProgress && rs.score != null) val += '<span class="badge-live">live</span>';
+          cells += `<td class="px-4 py-3 text-right tabular-nums">${val}</td>`;
+        });
+        cells += `<td class="px-4 py-3 text-right tabular-nums col-overall">${Number(row.overallScore).toLocaleString()}</td>`;
+        return `<tr class="border-t border-ink-700 hover:bg-ink-750 transition-colors ${rankClass}">${cells}</tr>`;
+      }).join('');
+
+      // Separator row before special-status teams
+      if (hasSpecial && specialTeams.length > 0) {
+        bodyRows += `<tr><td colspan="${colCount}" class="px-4 py-1.5 text-center text-xs text-slate-500 italic border-t border-ink-700/60 bg-ink-900/40">— classified below (DNS / DNQ / DSQ) —</td></tr>`;
+        bodyRows += specialTeams.map(row => {
+          let cells = `<td class="px-4 py-3 tabular-nums text-slate-500">—</td>`;
+          cells += `<td class="px-4 py-3 font-medium text-slate-300">${esc(row.teamName)}${statusBadge(row.classificationStatus, row.dsqReason)}</td>`;
+          row.roundScores.forEach(rs => {
+            let val = rs.score != null ? Number(rs.score).toLocaleString() : '<span class="text-slate-600">—</span>';
+            if (rs.inProgress && rs.score != null) val += '<span class="badge-live">live</span>';
+            if (rs.classificationStatus) val += statusBadge(rs.classificationStatus, null);
+            cells += `<td class="px-4 py-3 text-right tabular-nums">${val}</td>`;
+          });
+          cells += `<td class="px-4 py-3 text-right tabular-nums col-overall text-slate-400">${Number(row.overallScore).toLocaleString()}</td>`;
+          return `<tr class="border-t border-ink-700 hover:bg-ink-750 transition-colors row-special">${cells}</tr>`;
+        }).join('');
+      }
+
+      document.getElementById('leaderboard-area').innerHTML = `
+        <div class="rounded-2xl border border-ink-700 bg-ink-800 overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-ink-700 text-xs uppercase tracking-wider text-slate-400">
+                ${headerCells}
+              </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </div>`;
+    }
+
+    function onSelectChange() {
+      const label = document.getElementById('comp-select').value;
+      if (label) loadClassification(label);
+      else document.getElementById('leaderboard-area').innerHTML =
+        '<div class="text-center text-slate-500 py-16">Select a competition to view the leaderboard.</div>';
+    }
+
+    async function refresh() {
+      await loadLabels();
+    }
+
+    function onLogin() { loadLabels(); }
+  </script>
+  <script src="admin-auth.js"></script>
+</body>
+</html>

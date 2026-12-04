@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Spice Rush — Competition Setup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: { colors: { ink: { 900: '#0b0f17', 850: '#0d1117', 800: '#161b22', 750: '#1c2230', 700: '#2a3240' } } } }
+      };
+    }
+  </script>
+  <style>
+    html, body { background: #0b0f17; color: #e6edf3; font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 6px; }
+    body { padding: 1.5rem; }
+  </style>
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body class="min-h-screen bg-ink-900 text-slate-200 antialiased">
+
+  <!-- Login gate -->
+  <div id="login-gate" class="min-h-screen flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl border border-ink-700 bg-ink-800 p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">The Spice Rush</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Admin</p>
+        </div>
+      </div>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500 mb-3" />
+      <p id="login-error" class="text-xs text-red-400 mb-3 hidden">Invalid secret. Try again.</p>
+      <button onclick="submitLogin()"
+        class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2 transition-colors">
+        Unlock
+      </button>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="app" class="hidden mx-auto max-w-screen-lg px-4 py-10">
+
+    <!-- Header -->
+    <header class="flex items-center gap-4 mb-8">
+      <a href="dashboard.html" class="text-slate-400 hover:text-white transition-colors" title="Back to dashboard">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight text-white leading-none">Competition Setup</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Assign games to named competitions</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Controls -->
+    <div class="flex items-center gap-3 mb-6">
+      <button onclick="loadGames()"
+        class="rounded-lg bg-ink-700 hover:bg-ink-750 border border-ink-700 text-slate-200 text-sm px-4 py-2 transition-colors flex items-center gap-2">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+        </svg>
+        Refresh
+      </button>
+      <p class="text-xs text-slate-500">Set the same label on multiple games to group them into a competition.</p>
+    </div>
+
+    <!-- Table -->
+    <div class="rounded-2xl border border-ink-700 bg-ink-800 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-ink-700 text-xs uppercase tracking-wider text-slate-400">
+            <th class="px-4 py-3 text-left w-12">ID</th>
+            <th class="px-4 py-3 text-left">Name</th>
+            <th class="px-4 py-3 text-left w-28">Status</th>
+            <th class="px-4 py-3 text-left">Competition Label</th>
+          </tr>
+        </thead>
+        <tbody id="games-tbody">
+          <tr><td colspan="4" class="px-4 py-8 text-center text-slate-500">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <script>
+    const STATUS_COLORS = {
+      DRAFT:      'text-slate-400',
+      CREATED:    'text-sky-400',
+      AUCTION:    'text-amber-400',
+      PLAYING:    'text-emerald-400',
+      FINISHED:   'text-violet-400',
+      CANCELLED:  'text-red-400',
+    };
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    async function loadGames() {
+      const tbody = document.getElementById('games-tbody');
+      tbody.innerHTML = '<tr><td colspan="4" class="px-4 py-8 text-center text-slate-500">Loading…</td></tr>';
+      try {
+        const res = await fetch('/admin/games', { headers: { 'X-Admin-Secret': getSecret() } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const games = await res.json();
+        renderTable(games);
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-8 text-center text-red-400">Failed to load games: ${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function renderTable(games) {
+      const tbody = document.getElementById('games-tbody');
+      if (!games.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="px-4 py-8 text-center text-slate-500">No games found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = games.map(g => {
+        const colorClass = STATUS_COLORS[g.status] || 'text-slate-400';
+        return `<tr class="border-t border-ink-700 hover:bg-ink-750 transition-colors">
+          <td class="px-4 py-3 text-slate-400 tabular-nums">${g.gameId}</td>
+          <td class="px-4 py-3 font-medium text-white">${esc(g.gameName)}</td>
+          <td class="px-4 py-3 ${colorClass} font-mono text-xs">${esc(g.status)}</td>
+          <td class="px-4 py-3">
+            <div class="flex items-center gap-2">
+              <input id="label-${g.gameId}" type="text" value="${esc(g.competitionLabel || '')}"
+                placeholder="e.g. Hackathon Day 1"
+                class="rounded-lg border border-ink-700 bg-ink-900 px-2 py-1 text-xs text-white placeholder-slate-600 w-52 focus:outline-none focus:ring-1 focus:ring-rose-500">
+              <button onclick="saveLabel(${g.gameId})"
+                class="rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs px-3 py-1 transition-colors whitespace-nowrap">
+                Save
+              </button>
+              <span id="label-msg-${g.gameId}" class="text-xs"></span>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function saveLabel(gameId) {
+      const input = document.getElementById(`label-${gameId}`);
+      const msgEl = document.getElementById(`label-msg-${gameId}`);
+      const label = input.value.trim();
+      msgEl.textContent = '';
+      msgEl.className = 'text-xs';
+      try {
+        const res = await fetch(`/admin/game/${gameId}/competition-label`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Admin-Secret': getSecret() },
+          body: JSON.stringify({ label: label || null })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || 'HTTP ' + res.status);
+        }
+        msgEl.textContent = 'Saved';
+        msgEl.className = 'text-xs text-emerald-400';
+        setTimeout(() => { msgEl.textContent = ''; }, 2500);
+      } catch (e) {
+        msgEl.textContent = e.message;
+        msgEl.className = 'text-xs text-red-400';
+      }
+    }
+
+    function onLogin() { loadGames(); }
+  </script>
+  <script src="admin-auth.js"></script>
+</body>
+</html>

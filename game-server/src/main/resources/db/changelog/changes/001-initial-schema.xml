@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="001" author="hackathon">
+    <createTable tableName="team">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="name" type="VARCHAR(100)"><constraints nullable="false" unique="true"/></column>
+      <column name="api_key_hash" type="VARCHAR(64)"><constraints nullable="false" unique="true"/></column>
+      <column name="api_key_production_safe" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="balance" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="total_revenue" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+    </createTable>
+
+    <createTable tableName="store">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="name" type="VARCHAR(100)"><constraints nullable="false" unique="true"/></column>
+      <column name="shelf_capacity" type="INT"><constraints nullable="false"/></column>
+      <column name="current_rating" type="DOUBLE"><constraints nullable="false"/></column>
+      <column name="owner_id" type="BIGINT"/>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="store" baseColumnNames="owner_id"
+        constraintName="fk_store_team" referencedTableName="team" referencedColumnNames="id"/>
+
+    <createTable tableName="zone">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="name" type="VARCHAR(100)"><constraints nullable="false" unique="true"/></column>
+      <column name="population" type="INT"><constraints nullable="false"/></column>
+    </createTable>
+
+    <createTable tableName="zone_store">
+      <column name="zone_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+    </createTable>
+    <addPrimaryKey tableName="zone_store" columnNames="zone_id,store_id"/>
+    <addForeignKeyConstraint baseTableName="zone_store" baseColumnNames="zone_id"
+        constraintName="fk_zs_zone" referencedTableName="zone" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="zone_store" baseColumnNames="store_id"
+        constraintName="fk_zs_store" referencedTableName="store" referencedColumnNames="id"/>
+
+    <createTable tableName="supplier">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="name" type="VARCHAR(100)"><constraints nullable="false"/></column>
+      <column name="product_category" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="quality_tier" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="price_per_unit" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="capacity_per_tick" type="INT"><constraints nullable="false"/></column>
+      <column name="used_capacity" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+    </createTable>
+
+    <createTable tableName="supplier_contract">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="team_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="supplier_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="quantity_per_tick" type="INT"><constraints nullable="false"/></column>
+      <column name="offered_price" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="start_tick" type="BIGINT"/>
+      <column name="end_tick" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="duration_ticks" type="INT"><constraints nullable="false"/></column>
+      <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="supplier_contract" baseColumnNames="team_id"
+        constraintName="fk_sc_team" referencedTableName="team" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="supplier_contract" baseColumnNames="supplier_id"
+        constraintName="fk_sc_supplier" referencedTableName="supplier" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="supplier_contract" baseColumnNames="store_id"
+        constraintName="fk_sc_store" referencedTableName="store" referencedColumnNames="id"/>
+
+    <createTable tableName="shelf_inventory">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="product_category" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="quality_tier" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="quantity" type="INT"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="shelf_inventory" columnNames="store_id,product_category,quality_tier"/>
+    <addForeignKeyConstraint baseTableName="shelf_inventory" baseColumnNames="store_id"
+        constraintName="fk_si_store" referencedTableName="store" referencedColumnNames="id"/>
+
+    <createTable tableName="store_pricing">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="product_category" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="quality_tier" type="VARCHAR(50)"><constraints nullable="false"/></column>
+      <column name="price" type="BIGINT"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="store_pricing" columnNames="store_id,product_category,quality_tier"/>
+    <addForeignKeyConstraint baseTableName="store_pricing" baseColumnNames="store_id"
+        constraintName="fk_sp_store" referencedTableName="store" referencedColumnNames="id"/>
+
+    <createTable tableName="transaction_log">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="tick" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="zone_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="items_sold" type="INT"><constraints nullable="false"/></column>
+      <column name="items_demanded" type="INT"><constraints nullable="false"/></column>
+      <column name="revenue" type="BIGINT"><constraints nullable="false"/></column>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="transaction_log" baseColumnNames="store_id"
+        constraintName="fk_tl_store" referencedTableName="store" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="transaction_log" baseColumnNames="zone_id"
+        constraintName="fk_tl_zone" referencedTableName="zone" referencedColumnNames="id"/>
+
+    <createTable tableName="auction_round">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="store_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="start_time" type="TIMESTAMP"/>
+      <column name="end_time" type="TIMESTAMP"/>
+      <column name="winner_team_id" type="BIGINT"/>
+      <column name="winning_bid" type="BIGINT"/>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="auction_round" baseColumnNames="store_id"
+        constraintName="fk_ar_store" referencedTableName="store" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="auction_round" baseColumnNames="winner_team_id"
+        constraintName="fk_ar_winner" referencedTableName="team" referencedColumnNames="id"/>
+
+    <createTable tableName="auction_bid">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true"/></column>
+      <column name="round_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="team_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="amount" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="timestamp" type="TIMESTAMP"><constraints nullable="false"/></column>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="auction_bid" baseColumnNames="round_id"
+        constraintName="fk_ab_round" referencedTableName="auction_round" referencedColumnNames="id"/>
+    <addForeignKeyConstraint baseTableName="auction_bid" baseColumnNames="team_id"
+        constraintName="fk_ab_team" referencedTableName="team" referencedColumnNames="id"/>
+  </changeSet>
+</databaseChangeLog>

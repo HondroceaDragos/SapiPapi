@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Spice Rush — Lobby &amp; Controls</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: { colors: { ink: { 900: '#0b0f17', 850: '#0d1117', 800: '#161b22', 750: '#1c2230', 700: '#2a3240' } } } }
+      };
+    }
+  </script>
+  <style>
+    html, body { background: #0b0f17; color: #e6edf3; font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 6px; }
+    body { padding: 1.5rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid #2a3240; }
+  </style>
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body class="min-h-screen bg-ink-900 text-slate-200 antialiased">
+
+  <!-- Login gate -->
+  <div id="login-gate" class="min-h-screen flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl border border-ink-700 bg-ink-800 p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">The Spice Rush</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Admin</p>
+        </div>
+      </div>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500 mb-3" />
+      <p id="login-error" class="text-xs text-red-400 mb-3 hidden">Invalid secret. Try again.</p>
+      <button onclick="submitLogin()"
+        class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2 transition-colors">
+        Unlock
+      </button>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="app" class="hidden mx-auto max-w-screen-xl px-6 py-8">
+
+    <!-- Header -->
+    <header class="flex items-center gap-4 mb-8">
+      <a href="dashboard.html" class="text-slate-500 hover:text-slate-300 transition-colors">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center font-bold text-white text-sm">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">Lobby &amp; Controls</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Monitor houses, control game phases</p>
+        </div>
+      </div>
+      <div class="ml-auto flex items-center gap-2 text-xs text-slate-500">
+        <span id="dot" class="inline-flex h-2 w-2 rounded-full bg-slate-600"></span>
+        <span id="updated">connecting…</span>
+      </div>
+    </header>
+
+    <!-- Status bar -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div class="rounded-xl border border-ink-700 bg-ink-800 p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">Phase</p>
+        <div class="mt-2">
+          <span id="phase" class="inline-block rounded-full px-3 py-1 text-sm font-semibold bg-slate-700/40 text-slate-300">—</span>
+        </div>
+        <p id="game-name-display" class="mt-1 text-xs text-slate-400 truncate"></p>
+      </div>
+      <div class="rounded-xl border border-ink-700 bg-ink-800 p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">Tick</p>
+        <p id="tick" class="mt-2 text-2xl font-semibold text-white tabular-nums">—</p>
+      </div>
+      <div class="rounded-xl border border-ink-700 bg-ink-800 p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">SSE Connections</p>
+        <p id="connections" class="mt-2 text-2xl font-semibold text-sky-400 tabular-nums">—</p>
+      </div>
+      <div class="rounded-xl border border-ink-700 bg-ink-800 p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">Houses Ready</p>
+        <p id="ready-count" class="mt-2 text-2xl font-semibold text-emerald-400 tabular-nums">—</p>
+      </div>
+    </section>
+
+    <!-- Controls -->
+    <section id="controls-section" class="mb-8">
+      <h2 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Game Controls</h2>
+      <div class="rounded-xl border border-ink-700 bg-ink-800 p-5 flex flex-wrap gap-3 items-center">
+        <p id="active-game-label" class="text-sm text-slate-400 mr-2">No active game</p>
+        <button id="btn-start-auction" onclick="startAuction()" class="hidden rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-4 py-2 transition-colors">Start Auction</button>
+        <button id="btn-start-game" onclick="startGame()" class="hidden rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-4 py-2 transition-colors">Start Game</button>
+        <button id="btn-cancel-game" onclick="cancelActiveGame()" class="hidden rounded-lg bg-red-700/60 hover:bg-red-600/70 text-white text-sm font-semibold px-4 py-2 transition-colors">Cancel Game</button>
+        <p id="ctrl-msg" class="text-xs text-amber-400 ml-1"></p>
+      </div>
+    </section>
+
+    <!-- Auction panel -->
+    <section id="auction-section" class="mb-8 hidden">
+      <h2 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Auction in progress</h2>
+      <div id="auction-cards" class="flex flex-wrap gap-4"></div>
+    </section>
+
+    <!-- Lobby -->
+    <section>
+      <h2 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Lobby</h2>
+      <div class="rounded-xl border border-ink-700 bg-ink-800 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-ink-750 text-slate-400">
+            <tr class="text-left text-[11px] uppercase tracking-wider">
+              <th class="px-4 py-2.5">House</th>
+              <th class="px-4 py-2.5">Identified</th>
+              <th class="px-4 py-2.5">Connected</th>
+              <th class="px-4 py-2.5">Status</th>
+              <th class="px-4 py-2.5">Outposts</th>
+              <th class="px-4 py-2.5">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="lobby-body" class="divide-y divide-ink-700">
+            <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">Waiting for data…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const ADMIN_SECRET = () => sessionStorage.getItem('admin_secret') || '';
+    const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const fmt = n => Number.isFinite(Number(n)) ? Number(n).toLocaleString() : n;
+
+    let ADMIN_SECRET_VAL = '';
+    let activeGameId = null;
+    let currentPhase = null;
+    let timerId = null;
+    let auctionMap = new Map(); // keyed by roundId
+    let es = null;
+
+    const PHASE_COLORS = {
+      LOBBY:    'bg-slate-700/40 text-slate-300',
+      CREATED:  'bg-sky-500/20 text-sky-300',
+      AUCTION:  'bg-amber-500/20 text-amber-300',
+      PLAYING:  'bg-emerald-500/20 text-emerald-300',
+      FINISHED: 'bg-slate-500/15 text-slate-400',
+      CANCELLED:'bg-red-500/10 text-red-400',
+    };
+
+    function stamp(ok) {
+      document.getElementById('dot').className = `inline-flex h-2 w-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-red-500'}`;
+      document.getElementById('updated').textContent = ok ? 'updated ' + new Date().toLocaleTimeString() : 'connection lost';
+    }
+
+    function setPhase(phase, gameName) {
+      currentPhase = phase;
+      const el = document.getElementById('phase');
+      el.textContent = phase || '—';
+      el.className = 'inline-block rounded-full px-3 py-1 text-sm font-semibold ' + (PHASE_COLORS[phase] || 'bg-slate-700/40 text-slate-300');
+      const nameEl = document.getElementById('game-name-display');
+      if (gameName) nameEl.textContent = gameName;
+    }
+
+    function updateControls(games) {
+      const active = games.find(g => ['CREATED','AUCTION','PLAYING'].includes(g.status));
+      const label = document.getElementById('active-game-label');
+      const btnAuction = document.getElementById('btn-start-auction');
+      const btnGame = document.getElementById('btn-start-game');
+      const btnCancel = document.getElementById('btn-cancel-game');
+
+      if (!active) {
+        label.textContent = 'No active game';
+        activeGameId = null;
+        btnAuction.classList.add('hidden');
+        btnGame.classList.add('hidden');
+        btnCancel.classList.add('hidden');
+      } else {
+        activeGameId = active.gameId;
+        label.textContent = `Game ${active.gameId}: ${active.gameName || '—'} · ${active.status}`;
+        btnAuction.classList.toggle('hidden', active.status !== 'CREATED');
+        btnGame.classList.toggle('hidden', active.status !== 'AUCTION');
+        btnCancel.classList.toggle('hidden', !['CREATED','AUCTION','PLAYING'].includes(active.status));
+      }
+    }
+
+    async function startAuction() {
+      if (!activeGameId) return;
+      const msg = document.getElementById('ctrl-msg');
+      const res = await fetch(`/admin/game/${activeGameId}/start-auction`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) { msg.textContent = 'Auction started.'; }
+      else { const d = await res.json().catch(() => ({})); msg.textContent = 'Error: ' + (d.error || res.statusText); }
+    }
+
+    async function startGame() {
+      if (!activeGameId) return;
+      const msg = document.getElementById('ctrl-msg');
+      const res = await fetch(`/admin/game/${activeGameId}/start-game`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) { msg.textContent = 'Game started.'; }
+      else { const d = await res.json().catch(() => ({})); msg.textContent = 'Error: ' + (d.error || res.statusText); }
+    }
+
+    async function cancelActiveGame() {
+      if (!activeGameId || !confirm(`Cancel game ${activeGameId}?`)) return;
+      const msg = document.getElementById('ctrl-msg');
+      const res = await fetch(`/admin/game/${activeGameId}/cancel`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) { msg.textContent = 'Game cancelled.'; }
+      else { const d = await res.json().catch(() => ({})); msg.textContent = 'Error: ' + (d.error || res.statusText); }
+    }
+
+    function renderAuctionCards() {
+      const section = document.getElementById('auction-section');
+      const container = document.getElementById('auction-cards');
+      if (!auctionMap.size) {
+        section.classList.add('hidden');
+        container.innerHTML = '';
+        if (timerId) { clearInterval(timerId); timerId = null; }
+        return;
+      }
+      section.classList.remove('hidden');
+      const now = Date.now();
+      container.innerHTML = Array.from(auctionMap.values()).map(a => {
+        const remaining = Math.max(0, a.endsAtEpochMs - now);
+        const span = Math.max(1, a._span || remaining);
+        const pct = (100 * remaining / span).toFixed(1);
+        return `<div class="rounded-xl border border-ink-700 bg-ink-800 p-5 flex-1 min-w-[18rem]">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p class="text-[11px] uppercase tracking-wider text-slate-500">Current outpost</p>
+              <p class="mt-1 text-2xl font-semibold text-white">${esc(a.storeName || '—')}</p>
+              <div class="mt-2 flex items-center gap-2 text-xs">
+                <span class="text-slate-500">Round</span>
+                <span class="rounded bg-ink-750 px-2 py-0.5 font-medium text-slate-300 tabular-nums">${a.roundId ?? '—'}</span>
+                ${a.restricted ? '<span class="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-400">restricted</span>' : ''}
+              </div>
+              ${a.zoneNames && a.zoneNames.length ? `<div class="mt-1 flex flex-wrap gap-1">${a.zoneNames.map(z => `<span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-300">${esc(z)}</span>`).join('')}</div>` : ''}
+            </div>
+            <div class="grid grid-cols-3 gap-6 text-right">
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-500">High bid</p>
+                <p class="mt-1 text-xl font-semibold text-emerald-400 tabular-nums">${a.currentHighBid ? fmt(a.currentHighBid) : '—'}</p>
+              </div>
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-500">Leader</p>
+                <p class="mt-1 text-xl font-semibold text-white">${esc(a.currentLeader || '—')}</p>
+              </div>
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-500">Storage cap.</p>
+                <p class="mt-1 text-xl font-semibold text-slate-300 tabular-nums">${a.shelfCapacity != null ? fmt(a.shelfCapacity) : '—'}</p>
+              </div>
+            </div>
+          </div>
+          <div class="mt-4">
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-ink-750">
+              <div class="h-full bg-sky-500 transition-[width] duration-500 ease-linear" style="width:${pct}%"></div>
+            </div>
+            <p class="mt-1 text-right text-xs text-slate-500">${(remaining / 1000).toFixed(1)}s left</p>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function startAuctionPolling() {
+      if (timerId) return;
+      timerId = setInterval(renderAuctionCards, 100);
+    }
+
+    async function connectSSE() {
+      if (es) { es(); es = null; }
+      const secret = ADMIN_SECRET();
+      const { connectWithHeaders } = await import('/player/js/sse.mjs');
+      es = connectWithHeaders({ 'X-Admin-Secret': secret }, event => {
+        if (event.type === 'tick') {
+        const data = event.data;
+        document.getElementById('tick').textContent = fmt(data.tick);
+        setPhase(data.phase);
+        stamp(true);
+        } else if (event.type === 'auction') {
+        const a = event.data;
+        setPhase('AUCTION');
+        if (a.status === 'CLOSED') {
+          auctionMap.delete(a.roundId);
+        } else {
+          if (!auctionMap.has(a.roundId)) a._span = Math.max(1, a.endsAtEpochMs - Date.now());
+          else a._span = auctionMap.get(a.roundId)._span;
+          auctionMap.set(a.roundId, a);
+          startAuctionPolling();
+        }
+        renderAuctionCards();
+        stamp(true);
+        }
+      }, status => { if (status !== 'connected') stamp(false); });
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch('/admin/status', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) { stamp(false); return; }
+        const d = await res.json();
+
+        document.getElementById('connections').textContent = fmt(d.sseConnections);
+        setPhase(d.phase, d.gameName);
+
+        const lobby = d.lobby || [];
+        const isReady = t => t.active && t.connected;
+        const ready = lobby.filter(isReady).length;
+        document.getElementById('ready-count').textContent = lobby.length ? `${ready} / ${lobby.length}` : '—';
+
+        document.getElementById('lobby-body').innerHTML = lobby.length
+          ? lobby.map(t => {
+              const dsqBadge = t.classificationStatus === 'DSQ'
+                ? `<span class="inline-block rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-400 mr-1" title="${esc(t.dsqReason || '')}">DSQ</span>`
+                : (t.classificationStatus ? `<span class="inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400 mr-1">${esc(t.classificationStatus)}</span>` : '');
+              const canDsq = ['AUCTION','PLAYING'].includes(currentPhase) && activeGameId;
+              const actionsCell = canDsq
+                ? (t.classificationStatus === 'DSQ'
+                    ? `<button onclick="clearDsq(${t.id})" class="rounded px-2 py-0.5 text-xs bg-slate-700/50 hover:bg-slate-600/50 text-slate-300 transition-colors">Clear DSQ</button>`
+                    : `<button onclick="openDsqModal(${t.id}, ${esc(JSON.stringify(t.displayName || t.name))})" class="rounded px-2 py-0.5 text-xs bg-red-700/40 hover:bg-red-600/50 text-red-300 transition-colors">DSQ</button>`)
+                : '<span class="text-slate-600 text-xs">—</span>';
+              return `<tr class="hover:bg-ink-750/30">
+                 <td class="px-4 py-2.5 font-medium text-white">${esc(t.displayName || t.name)}${dsqBadge}</td>
+                 <td class="px-4 py-2.5">${t.active
+                   ? '<span class="text-emerald-400">&#10003;</span>'
+                   : '<span class="text-slate-600">&#10007;</span>'}</td>
+                 <td class="px-4 py-2.5">${t.connected
+                   ? '<span class="text-sky-400">&#10003;</span>'
+                   : '<span class="text-slate-600">&#10007;</span>'}</td>
+                 <td class="px-4 py-2.5">
+                   <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                     isReady(t) ? 'bg-emerald-500/15 text-emerald-400' : 'bg-slate-500/15 text-slate-400'}">
+                     ${isReady(t) ? 'ready' : 'waiting'}
+                   </span>
+                 </td>
+                 <td class="px-4 py-2.5">
+                   ${(t.stores && t.stores.length)
+                     ? t.stores.map(s => `<span class="inline-block rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-300 mr-1">${esc(s.name)}</span>`).join('')
+                     : '<span class="text-slate-600 text-xs">—</span>'}
+                 </td>
+                 <td class="px-4 py-2.5">${actionsCell}</td>
+               </tr>`;
+            }).join('')
+          : '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No houses.</td></tr>';
+
+        // Also pull games for controls
+        const gr = await fetch('/admin/games', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (gr.ok) updateControls(await gr.json());
+
+        if (d.phase !== 'AUCTION') {
+          auctionMap.clear();
+          renderAuctionCards();
+        }
+
+        stamp(true);
+      } catch { stamp(false); }
+    }
+
+    function onLogin(secret) {
+      ADMIN_SECRET_VAL = secret;
+      connectSSE();
+      poll();
+      setInterval(poll, 5000);
+    }
+
+    let dsqTargetTeamId = null;
+
+    function openDsqModal(teamId, teamName) {
+      dsqTargetTeamId = teamId;
+      document.getElementById('dsq-team-name').textContent = teamName;
+      document.getElementById('dsq-reason-input').value = '';
+      document.getElementById('dsq-error').textContent = '';
+      document.getElementById('dsq-modal').classList.remove('hidden');
+      document.getElementById('dsq-reason-input').focus();
+    }
+
+    function closeDsqModal() {
+      document.getElementById('dsq-modal').classList.add('hidden');
+      dsqTargetTeamId = null;
+    }
+
+    async function submitDsq() {
+      if (!dsqTargetTeamId || !activeGameId) return;
+      const reason = document.getElementById('dsq-reason-input').value.trim();
+      if (!reason) { document.getElementById('dsq-error').textContent = 'Reason is required.'; return; }
+      const res = await fetch(`/admin/game/${activeGameId}/team/${dsqTargetTeamId}/disqualify`, {
+        method: 'POST',
+        headers: { 'X-Admin-Secret': ADMIN_SECRET(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason })
+      });
+      if (res.ok) { closeDsqModal(); poll(); }
+      else { const d = await res.json().catch(() => ({})); document.getElementById('dsq-error').textContent = 'Error: ' + (d.error || res.statusText); }
+    }
+
+    async function clearDsq(teamId) {
+      if (!activeGameId) return;
+      const res = await fetch(`/admin/game/${activeGameId}/team/${teamId}/disqualify`, {
+        method: 'DELETE', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) poll();
+    }
+  </script>
+  <script src="admin-auth.js"></script>
+
+  <!-- DSQ modal -->
+  <div id="dsq-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div class="w-full max-w-md rounded-2xl border border-ink-700 bg-ink-800 p-6 shadow-2xl">
+      <h2 class="text-base font-semibold text-white mb-1">Disqualify house</h2>
+      <p class="text-sm text-slate-400 mb-4">House: <span id="dsq-team-name" class="text-white font-medium"></span></p>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Reason (required)</label>
+      <textarea id="dsq-reason-input" rows="3" placeholder="e.g. Violated fair-play rules during round 2"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-red-500 mb-2 resize-none"></textarea>
+      <p id="dsq-error" class="text-xs text-red-400 mb-3"></p>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeDsqModal()" class="rounded-lg bg-ink-700 hover:bg-ink-750 text-slate-200 text-sm px-4 py-2 transition-colors">Cancel</button>
+        <button onclick="submitDsq()" class="rounded-lg bg-red-700 hover:bg-red-600 text-white text-sm font-semibold px-4 py-2 transition-colors">Disqualify</button>
+      </div>
+    </div>
+  </div>
+
+</body>

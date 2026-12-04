@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <changeSet id="005-additional-bot-teams" author="hackathon">
+    <insert tableName="team"><column name="name" value="Team Zeta"/><column name="api_key_hash" value="031d8b1796afb6725d5e023ae9f48abca7505c3efdba3568f0a297ca869525a3"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+    <insert tableName="team"><column name="name" value="Team Eta"/><column name="api_key_hash" value="223a7bb9f0ac8d617c3a01d4d23cd5b8c7068743f363cb1a60c7aaba861f1b6d"/><column name="balance" value="0"/><column name="total_revenue" value="0"/></insert>
+  </changeSet>
+</databaseChangeLog>

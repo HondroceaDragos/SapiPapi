@@ -1,0 +1,50 @@
+:root { color-scheme: dark; font-family: ui-sans-serif, system-ui, sans-serif; background: #0b0f17; color: #e6edf3; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 1.5rem; }
+.hidden { display: none !important; }
+main { max-width: 1200px; margin: 2rem auto; }
+header { margin-bottom: 2rem; }
+h1 { font-size: 1.4rem; margin: 1rem 0 0.4rem; }
+h2 { font-size: 1rem; margin: 0 0 1rem; }
+p { color: #94a3b8; font-size: 0.9rem; line-height: 1.5; }
+a { color: #7dd3fc; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.panel { border: 1px solid #2a3240; border-radius: 1rem; background: #161b22; padding: 1.5rem; margin-bottom: 1.5rem; }
+.management-grid { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.7fr); gap: 1.5rem; align-items: start; }
+.login-gate { min-height: 85vh; display: flex; align-items: center; justify-content: center; }
+.login-panel { width: 100%; max-width: 370px; }
+label { display: block; color: #cbd5e1; font-size: 0.8rem; margin: 1rem 0 0.4rem; }
+input, textarea { width: 100%; border: 1px solid #2a3240; border-radius: 0.5rem; background: #0b0f17; color: #fff; padding: 0.7rem; font: inherit; font-size: 0.9rem; }
+textarea { resize: vertical; }
+input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
+button { border: 1px solid #2a3240; border-radius: 0.5rem; background: #1c2230; color: #e6edf3; padding: 0.55rem 0.8rem; font: inherit; font-size: 0.85rem; cursor: pointer; }
+button:hover { background: #2a3240; }
+button:disabled { opacity: 0.5; cursor: wait; }
+.primary { background: #0284c7; color: white; margin-top: 1rem; }
+.primary:hover { background: #0ea5e9; }
+.login-panel .primary { width: 100%; }
+.help { font-size: 0.8rem; margin: 0.4rem 0 1rem; }
+.error { color: #f87171; }
+.success { color: #6ee7b7; }
+.credential { font-family: ui-monospace, monospace; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+.roster-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.credentials-scroll, .results-scroll { max-height: 24rem; }
+.keys-table { min-width: 620px; }
+.keys-table td:first-child { width: 40%; }
+.keys-table input { min-width: 380px; margin: 0; padding: 0.4rem; font-size: 0.8rem; }
+.credentials-scroll th, .roster th { position: sticky; top: 0; background: #161b22; }
+.roster .table-scroll { max-height: 36rem; }
+.roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.roster-heading h2 { margin: 0; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.85rem; }
+th, td { padding: 0.8rem 0.5rem; border-bottom: 1px solid #2a3240; }
+th { color: #94a3b8; font-weight: 500; }
+td { overflow-wrap: anywhere; }
+.roster td:nth-child(2) { white-space: nowrap; }
+.roster table { min-width: 520px; }
+.danger { color: #f87171; }
+.team-identity { color: #94a3b8; font-size: 0.75rem; margin-top: 0.25rem; }
+#team-count { color: #94a3b8; font-weight: normal; }
+@media (max-width: 800px) { .management-grid { grid-template-columns: minmax(0, 1fr); } body { padding: 1rem; } }

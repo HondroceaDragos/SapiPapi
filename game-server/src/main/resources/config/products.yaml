@@ -1,0 +1,3 @@
+products:
+  # One product with uniform quality. STANDARD is the fixed API/storage identifier.
+  PRODUCE: [STANDARD]

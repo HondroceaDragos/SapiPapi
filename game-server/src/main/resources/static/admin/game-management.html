@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Spice Rush — Game Management</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: { colors: { ink: { 900: '#0b0f17', 850: '#0d1117', 800: '#161b22', 750: '#1c2230', 700: '#2a3240' } } } }
+      };
+    }
+  </script>
+  <style>
+    html, body { background: #0b0f17; color: #e6edf3; font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 6px; }
+    body { padding: 1.5rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid #2a3240; }
+    details > summary { cursor: pointer; list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+    details[open] .chevron { transform: rotate(90deg); }
+    .game-management-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+    .games-section { min-width: 0; }
+    .games-table-scroll { overflow-x: auto; }
+    .games-table { table-layout: fixed; min-width: 68rem; }
+    .games-table th, .games-table td { vertical-align: top; overflow-wrap: anywhere; }
+    .games-table .actions-cell { position: sticky; right: 0; background: #161b22; box-shadow: -1px 0 0 #2a3240; }
+    .games-table th.actions-cell { background: #1c2230; }
+    .game-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .game-actions button { white-space: nowrap; }
+  </style>
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body class="min-h-screen bg-ink-900 text-slate-200 antialiased">
+
+  <!-- Login gate -->
+  <div id="login-gate" class="min-h-screen flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl border border-ink-700 bg-ink-800 p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">The Spice Rush</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Admin</p>
+        </div>
+      </div>
+      <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret"
+        class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500 mb-3" />
+      <p id="login-error" class="text-xs text-red-400 mb-3 hidden">Invalid secret. Try again.</p>
+      <button onclick="submitLogin()"
+        class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2 transition-colors">
+        Unlock
+      </button>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="app" class="hidden mx-auto max-w-screen-xl px-6 py-8">
+
+    <!-- Header -->
+    <header class="flex items-center gap-4 mb-8">
+      <a href="dashboard.html" class="text-slate-500 hover:text-slate-300 transition-colors">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white text-sm">S</div>
+        <div>
+          <h1 class="text-lg font-semibold text-white leading-none">Game Management</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Create, edit and publish games</p>
+        </div>
+      </div>
+    </header>
+
+    <div class="game-management-layout">
+
+      <!-- Full-width games list above the form -->
+      <section class="games-section">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-white">Games</h2>
+          <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
+            <input id="show-completed" type="checkbox" class="accent-sky-500" onchange="renderGamesList()">
+            Show finished / cancelled
+          </label>
+        </div>
+        <div class="games-table-scroll rounded-2xl border border-ink-700 bg-ink-800" tabindex="0" role="region" aria-label="Games table">
+          <table class="games-table w-full text-sm">
+            <colgroup>
+              <col style="width: 3.5rem">
+              <col>
+              <col style="width: 7rem">
+              <col style="width: 9rem">
+              <col style="width: 7rem">
+              <col style="width: 8rem">
+              <col style="width: 10rem">
+              <col style="width: 10rem">
+              <col style="width: 13rem">
+            </colgroup>
+            <thead class="bg-ink-750 text-slate-400">
+              <tr class="text-left text-[11px] uppercase tracking-wider">
+                <th class="px-3 py-2.5">ID</th>
+                <th class="px-3 py-2.5">Name</th>
+                <th class="px-3 py-2.5">Status</th>
+                <th class="px-3 py-2.5">Map</th>
+                <th class="px-3 py-2.5">Balance</th>
+                <th class="px-3 py-2.5">Ticks</th>
+                <th class="px-3 py-2.5">Competition</th>
+                <th class="px-3 py-2.5">Houses</th>
+                <th class="actions-cell px-3 py-2.5">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="games-list-body" class="divide-y divide-ink-700">
+              <tr><td colspan="9" class="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Draft form -->
+      <section id="game-configuration-form" class="rounded-2xl border border-ink-700 bg-ink-800 p-6">
+        <h2 id="game-form-title" class="text-sm font-semibold text-white mb-5">New Draft Game</h2>
+        <input id="g-edit-id" type="hidden" value="">
+
+        <div class="space-y-5">
+
+          <!-- ── Basic ───────────────────────────────────────────── -->
+          <div class="space-y-4">
+            <div>
+              <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Game Name *</label>
+              <input id="g-name" type="text" placeholder="e.g. Hackathon Round 1"
+                class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                oninput="this.classList.remove('ring-1','ring-red-500','border-red-500')">
+            </div>
+
+            <div>
+              <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Competition Label <span class="normal-case text-slate-600">(optional — groups games into a competition)</span></label>
+              <div class="relative" id="comp-label-wrapper">
+                <input id="g-competition-label" type="text" autocomplete="off"
+                  placeholder="Type a label or pick an existing one…"
+                  class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  oninput="filterCompDropdown()" onfocus="showCompDropdown()" onkeydown="compKeydown(event)">
+                <div id="comp-dropdown"
+                  class="absolute z-50 left-0 right-0 mt-1 rounded-lg border border-ink-700 bg-ink-800 shadow-xl hidden max-h-48 overflow-y-auto">
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Starting Balance</label>
+                <input id="g-balance" type="number" value="100000" min="1" max="10000000"
+                  class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+              </div>
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Playing Ticks</label>
+                <input id="g-ticks" type="number" value="50" min="1" max="100000"
+                  oninput="updateEstDuration()"
+                  class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                <p id="g-est-duration" class="mt-1 text-[10px] text-slate-500">≈ 1m 40s at 2s/tick</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Tick Interval (ms)</label>
+                <input id="g-tick" type="number" value="2000" min="500" max="60000"
+                  oninput="updateEstDuration()"
+                  class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+              </div>
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Map</label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="g-map"
+                    class="min-w-0 flex-[1_1_140px] rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                    <option value="">— loading maps —</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Participating Houses *</label>
+              <div id="team-checklist" class="flex flex-wrap gap-3 mt-1 min-h-[2rem]">
+                <span class="text-slate-500 text-sm">Waiting for house data…</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── Auction ─────────────────────────────────────────── -->
+          <details class="rounded-xl border border-ink-700 overflow-hidden" open>
+            <summary class="flex items-center justify-between px-4 py-3 bg-ink-750 hover:bg-ink-700 transition-colors select-none">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Auction</span>
+              <svg class="chevron h-4 w-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            </summary>
+            <div class="px-4 py-4 space-y-3">
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Round Duration (s)</label>
+                  <input id="g-auction" type="number" value="10" min="1" max="600" step="1"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Auction Strategy</label>
+                  <select id="g-auction-strategy"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                    <option value="SEQUENTIAL">Sequential (default)</option>
+                    <option value="ZONE_PARALLEL">Zone Parallel</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Poll Interval (ms)</label>
+                  <input id="g-poll-interval" type="number" value="250"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Bid Cooldown (ms)</label>
+                  <input id="g-bid-cooldown" type="number" value="500"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Max Outposts / House</label>
+                  <input id="g-max-stores" type="number" value="2" min="1"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Min Bid</label>
+                  <input id="g-min-bid" type="number" value="1" min="1"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Max Bid</label>
+                  <input id="g-max-bid" type="number" value="1000000" min="1"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- ── Contracts ───────────────────────────────────────── -->
+          <details class="rounded-xl border border-ink-700 overflow-hidden">
+            <summary class="flex items-center justify-between px-4 py-3 bg-ink-750 hover:bg-ink-700 transition-colors select-none">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Contracts</span>
+              <svg class="chevron h-4 w-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            </summary>
+            <div class="px-4 py-4 space-y-3">
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Cancel Penalty (%)</label>
+                  <input id="g-cancel-penalty" type="number" value="20" min="0" max="100"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Max contract length as a fraction of total game ticks (0–1)">Max Duration Fraction</label>
+                  <input id="g-max-duration-fraction" type="number" value="0.1" min="0" max="1" step="0.01"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- ── Simulation ─────────────────────────────────────── -->
+          <details class="rounded-xl border border-ink-700 overflow-hidden">
+            <summary class="flex items-center justify-between px-4 py-3 bg-ink-750 hover:bg-ink-700 transition-colors select-none">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Simulation &amp; Ratings</span>
+              <svg class="chevron h-4 w-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            </summary>
+            <div class="px-4 py-4 space-y-3">
+              <div class="grid grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Initial Rating</label>
+                  <input id="g-initial-rating" type="number" value="3.0" step="0.1" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Min Rating</label>
+                  <input id="g-min-rating" type="number" value="0.5" step="0.1" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1">Max Rating</label>
+                  <input id="g-max-rating" type="number" value="5.0" step="0.1" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Units each customer wants per tick">Demand / Customer</label>
+                  <input id="g-demand-per-customer" type="number" value="1.5" step="0.1" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Demand hits 0 at this multiple of wholesale cost">Elasticity K</label>
+                  <input id="g-elasticity-k" type="number" value="3" step="0.1" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Fulfilment fraction at which rating is neutral">Fulfilment Target</label>
+                  <input id="g-fulfillment-target" type="number" value="0.8" step="0.01" min="0" max="1"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Rating gain per tick when above target">Fulfilment Reward Scale</label>
+                  <input id="g-fulfillment-reward" type="number" value="0.02" step="0.001" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Rating lost per unit of demand unserved below target">Stockout Penalty Scale</label>
+                  <input id="g-stockout-penalty" type="number" value="0.05" step="0.001" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] uppercase tracking-wider text-slate-500 mb-1" title="Price feedback strength; 20% above/below average = ±0.01">Rating Delta Scale</label>
+                  <input id="g-rating-delta-scale" type="number" value="0.05" step="0.001" min="0"
+                    class="w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- ── Visibility ─────────────────────────────────────── -->
+          <details class="rounded-xl border border-ink-700 overflow-hidden">
+            <summary class="flex items-center justify-between px-4 py-3 bg-ink-750 hover:bg-ink-700 transition-colors select-none">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Visibility Flags</span>
+              <svg class="chevron h-4 w-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            </summary>
+            <div class="px-4 py-4 space-y-2">
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-public-store" type="checkbox" class="accent-sky-500 h-4 w-4">
+                <span class="text-sm text-slate-300">Public outpost visibility <span class="text-slate-500 text-xs">(players see all inventory &amp; prices)</span></span>
+              </label>
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-expose-queued" type="checkbox" class="accent-sky-500 h-4 w-4">
+                <span class="text-sm text-slate-300">Expose queued demand <span class="text-slate-500 text-xs">(GET /suppliers reveals queuedQuantity)</span></span>
+              </label>
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-spectator-price" type="checkbox" class="accent-sky-500 h-4 w-4" checked>
+                <span class="text-sm text-slate-300">Spectator price visibility <span class="text-slate-500 text-xs">(spectator can read all prices)</span></span>
+              </label>
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-player-revenue" type="checkbox" class="accent-sky-500 h-4 w-4">
+                <span class="text-sm text-slate-300">Player outpost revenue <span class="text-slate-500 text-xs">(per-outpost revenue totals)</span></span>
+              </label>
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-player-revenue-summary" type="checkbox" class="accent-sky-500 h-4 w-4">
+                <span class="text-sm text-slate-300">Player outpost revenue summary <span class="text-slate-500 text-xs">(five-tick window)</span></span>
+              </label>
+              <label class="flex items-center gap-3 cursor-pointer">
+                <input id="g-player-supplier-assoc" type="checkbox" class="accent-sky-500 h-4 w-4">
+                <span class="text-sm text-slate-300">Player drill associations <span class="text-slate-500 text-xs">(which houses hold which contracts)</span></span>
+              </label>
+            </div>
+          </details>
+
+        </div>
+
+        <p id="game-msg" class="mt-4 text-xs text-amber-400"></p>
+
+        <div class="flex gap-2 mt-5">
+          <button id="game-save-btn" onclick="saveGame()"
+            class="rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-5 py-2 transition-colors">
+            Create Draft
+          </button>
+          <button id="game-cancel-edit-btn" onclick="cancelEdit()"
+            class="hidden rounded-lg border border-ink-700 hover:border-slate-500 text-slate-300 text-sm px-4 py-2 transition-colors">
+            Cancel Edit
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <script src="game-configuration.js"></script>
+  <script>
+    const ADMIN_SECRET = () => sessionStorage.getItem('admin_secret') || '';
+
+    function updateEstDuration() {
+      const ticks = Number(document.getElementById('g-ticks').value) || 0;
+      const tickMs = Number(document.getElementById('g-tick').value) || 2000;
+      const totalSec = Math.round(ticks * tickMs / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      let est = '';
+      if (h) est += h + 'h ';
+      if (m || h) est += m + 'm ';
+      if (!h) est += s + 's';
+      document.getElementById('g-est-duration').textContent = '≈ ' + est.trim() + ' at ' + (tickMs/1000) + 's/tick';
+    }
+    const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const fmt = n => Number.isFinite(Number(n)) ? Number(n).toLocaleString() : n;
+
+    const STATUS_STYLE = {
+      DRAFT:    'bg-slate-500/20 text-slate-300',
+      CREATED:  'bg-sky-500/15 text-sky-400',
+      AUCTION:  'bg-amber-500/15 text-amber-400',
+      PLAYING:  'bg-emerald-500/15 text-emerald-400',
+      FINISHED: 'bg-slate-500/15 text-slate-400',
+      CANCELLED:'bg-red-500/10 text-red-400',
+    };
+
+    let allGames = [];
+    let gamesRefreshTimer;
+    let gamesRequest = 0;
+    let appliedGamesRequest = 0;
+    let availableMaps = [];
+    let allCompetitionLabels = [];
+    let rememberedConfiguration = GameConfiguration.read();
+    let restoreTeamSelection = GameConfiguration.hasSaved();
+    let teamsReady = false;
+    let mapsReady = false;
+    GameConfiguration.apply(document, rememberedConfiguration);
+
+    function rememberGameConfiguration() {
+      const configuration = gameFormBody();
+      // The form's asynchronous selectors are empty until their requests finish.
+      if (!teamsReady) configuration.participatingTeamIds = rememberedConfiguration.participatingTeamIds;
+      if (!mapsReady) configuration.mapId = rememberedConfiguration.mapId;
+      rememberedConfiguration = GameConfiguration.save(configuration);
+    }
+
+    const configurationForm = document.getElementById('game-configuration-form');
+    configurationForm.addEventListener('input', rememberGameConfiguration);
+    configurationForm.addEventListener('change', rememberGameConfiguration);
+    function onLogin() {
+      loadTeams();
+      loadGames();
+      loadMaps();
+      loadCompetitionLabels();
+      updateEstDuration();
+      clearInterval(gamesRefreshTimer);
+      gamesRefreshTimer = setInterval(loadGames, 2000);
+    }
+
+    async function loadCompetitionLabels() {
+      try {
+        const res = await fetch('/admin/competitions', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) return;
+        allCompetitionLabels = await res.json();
+      } catch {}
+    }
+
+    function showCompDropdown() {
+      renderCompDropdown(document.getElementById('g-competition-label').value);
+    }
+
+    function filterCompDropdown() {
+      renderCompDropdown(document.getElementById('g-competition-label').value);
+    }
+
+    function renderCompDropdown(query) {
+      const dd = document.getElementById('comp-dropdown');
+      const q = query.trim().toLowerCase();
+      const matches = allCompetitionLabels.filter(l => !q || l.toLowerCase().includes(q));
+      if (!matches.length) { dd.classList.add('hidden'); return; }
+      dd.innerHTML = matches.map((l, i) =>
+        `<div class="comp-option px-3 py-2 text-sm text-slate-200 hover:bg-ink-700 cursor-pointer" data-idx="${i}" onmousedown="pickCompLabel(event, '${esc(l)}')">${esc(l)}</div>`
+      ).join('');
+      dd.classList.remove('hidden');
+    }
+
+    function pickCompLabel(e, label) {
+      e.preventDefault();
+      document.getElementById('g-competition-label').value = label;
+      document.getElementById('comp-dropdown').classList.add('hidden');
+      rememberGameConfiguration();
+    }
+
+    function compKeydown(e) {
+      const dd = document.getElementById('comp-dropdown');
+      if (e.key === 'Escape') { dd.classList.add('hidden'); return; }
+      if (e.key === 'Enter' && !dd.classList.contains('hidden')) {
+        const first = dd.querySelector('.comp-option');
+        if (first) { document.getElementById('g-competition-label').value = first.textContent; dd.classList.add('hidden'); e.preventDefault(); rememberGameConfiguration(); }
+      }
+    }
+
+    // Close dropdown when clicking outside
+    document.addEventListener('click', e => {
+      if (!document.getElementById('comp-label-wrapper')?.contains(e.target))
+        document.getElementById('comp-dropdown')?.classList.add('hidden');
+    });
+
+    async function loadTeams() {
+      try {
+        const res = await fetch('/admin/status', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) return;
+        const d = await res.json();
+        updateTeamChecklist(d.lobby || []);
+      } catch {}
+    }
+
+    async function loadGames() {
+      const request = ++gamesRequest;
+      try {
+        const res = await fetch('/admin/games', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) return;
+        const games = await res.json();
+        if (request < appliedGamesRequest) return;
+        appliedGamesRequest = request;
+        allGames = games;
+        renderGamesList();
+      } catch {}
+    }
+
+    async function loadMaps() {
+      try {
+        const res = await fetch('/admin/maps', { headers: { 'X-Admin-Secret': ADMIN_SECRET() } });
+        if (!res.ok) return;
+        availableMaps = await res.json();
+        updateMapSelector(availableMaps);
+      } catch {}
+    }
+
+    function updateMapSelector(maps) {
+      const sel = document.getElementById('g-map');
+      const cur = mapsReady ? sel.value : String(rememberedConfiguration.mapId ?? '');
+      sel.innerHTML = maps.length ? maps.map(m =>
+        `<option value="${m.id}" ${String(m.id) === cur ? 'selected' : ''}>${esc(m.name)}</option>`
+      ).join('') : '<option value="">Upload a map in Map Management first</option>';
+      if (!sel.value && maps.length) sel.value = maps[0].id;
+      mapsReady = true;
+      rememberGameConfiguration();
+    }
+
+    function updateTeamChecklist(lobby) {
+      const names = lobby.map(t => t.name).sort().join(',');
+      if (updateTeamChecklist._last === names) return;
+      updateTeamChecklist._last = names;
+      const box = document.getElementById('team-checklist');
+      const selected = restoreTeamSelection ? new Set(rememberedConfiguration.participatingTeamIds) : null;
+      teamsReady = true;
+      restoreTeamSelection = true;
+      if (!lobby.length) { box.innerHTML = '<span class="text-slate-500 text-sm">No houses available.</span>'; rememberGameConfiguration(); return; }
+      box.innerHTML = lobby.map(t =>
+        `<label class="flex items-center gap-2 cursor-pointer select-none text-sm text-slate-300">
+           <input type="checkbox" class="team-check accent-sky-500 h-4 w-4" value="${esc(String(t.id))}" checked>
+           ${esc(t.name)}
+         </label>`
+      ).join('');
+      if (selected) document.querySelectorAll('.team-check').forEach(cb => { cb.checked = selected.has(Number(cb.value)); });
+      rememberGameConfiguration();
+    }
+
+    function gameFormBody() {
+      return GameConfiguration.capture(document);
+    }
+
+    async function saveGame() {
+      const msg = document.getElementById('game-msg');
+      const editId = document.getElementById('g-edit-id').value;
+      const body = gameFormBody();
+      const nameEl = document.getElementById('g-name');
+      if (!body.name || !body.name.trim()) {
+        msg.textContent = 'Game name is required.';
+        msg.className = 'mt-4 text-xs text-red-400';
+        nameEl.focus();
+        nameEl.classList.add('ring-1', 'ring-red-500', 'border-red-500');
+        return;
+      }
+      nameEl.classList.remove('ring-1', 'ring-red-500', 'border-red-500');
+      if (!body.mapId) {
+        msg.textContent = 'Upload a map in Map Management, then select it here.';
+        msg.className = 'mt-4 text-xs text-red-400';
+        return;
+      }
+      if (!body.participatingTeamIds.length) {
+        msg.textContent = 'Select at least one house.';
+        msg.className = 'mt-4 text-xs text-red-400';
+        return;
+      }
+      msg.className = 'mt-4 text-xs text-slate-400';
+      msg.textContent = editId ? 'Saving…' : 'Creating…';
+      try {
+        const url = editId ? `/admin/game/${editId}` : '/admin/game/init';
+        const method = editId ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json', 'X-Admin-Secret': ADMIN_SECRET() },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (res.ok) {
+          msg.className = 'mt-4 text-xs text-emerald-400';
+          msg.textContent = editId ? `Game ${editId} updated.` : `Game ${data.gameId} created (DRAFT).`;
+          cancelEdit();
+          await Promise.all([loadGames(), loadCompetitionLabels()]);
+        } else {
+          const detail = data.error || (data.errors ? Object.values(data.errors).join(', ') : JSON.stringify(data));
+          msg.className = 'mt-4 text-xs text-red-400';
+          msg.textContent = 'Error: ' + detail;
+        }
+      } catch (e) {
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + e.message;
+      }
+    }
+
+    function set(id, val) { document.getElementById(id).value = val; }
+    function setChk(id, val) { document.getElementById(id).checked = !!val; }
+
+    function editGame(id) {
+      const g = allGames.find(x => x.gameId === id);
+      if (!g) return;
+      document.getElementById('g-edit-id').value = id;
+      set('g-name', g.gameName || '');
+      set('g-competition-label', g.competitionLabel || '');
+      // basic
+      set('g-balance', g.startingBalance);
+      set('g-ticks', g.playingTicks);
+      set('g-tick', g.tickIntervalMs);
+      // auction
+      set('g-auction', g.auctionRoundDurationSeconds);
+      document.getElementById('g-auction-strategy').value = g.auctionStrategy || 'SEQUENTIAL';
+      set('g-poll-interval', g.auctionPollIntervalMs);
+      set('g-bid-cooldown', g.auctionBidCooldownMs);
+      set('g-max-stores', g.auctionMaxStoresPerTeam);
+      set('g-min-bid', g.auctionMinBid);
+      set('g-max-bid', g.auctionMaxBid);
+      // contracts
+      set('g-cancel-penalty', g.contractCancelPenaltyPercent);
+      set('g-max-duration-fraction', g.maxContractDurationFraction);
+      // simulation
+      set('g-initial-rating', g.initialRating);
+      set('g-min-rating', g.minRating);
+      set('g-max-rating', g.maxRating);
+      set('g-demand-per-customer', g.demandPerCustomer);
+      set('g-elasticity-k', g.demandElasticityK);
+      set('g-fulfillment-target', g.fulfillmentTarget);
+      set('g-fulfillment-reward', g.fulfillmentRewardScale);
+      set('g-stockout-penalty', g.stockoutPenaltyScale);
+      set('g-rating-delta-scale', g.ratingDeltaScale);
+      // visibility
+      setChk('g-public-store', g.publicStoreVisibility);
+      setChk('g-expose-queued', g.exposeQueuedDemand);
+      setChk('g-spectator-price', g.spectatorPriceVisibility);
+      setChk('g-player-revenue', g.playerStoreRevenueVisibility);
+      setChk('g-player-revenue-summary', g.playerStoreRevenueSummaryVisibility);
+      setChk('g-player-supplier-assoc', g.playerSupplierAssociationsVisibility);
+
+      updateEstDuration();
+      if (g.mapId) document.getElementById('g-map').value = g.mapId;
+      const participantIds = new Set((g.participatingTeams || []).map(t => String(t.teamId)));
+      document.querySelectorAll('.team-check').forEach(cb => { cb.checked = participantIds.has(cb.value); });
+      if (!mapsReady && g.mapId) rememberedConfiguration.mapId = g.mapId;
+      if (!teamsReady) rememberedConfiguration.participatingTeamIds = Array.from(participantIds, Number);
+      restoreTeamSelection = true;
+      rememberGameConfiguration();
+      document.getElementById('game-form-title').textContent = `Editing Game ${id}`;
+      document.getElementById('game-save-btn').textContent = 'Save Changes';
+      document.getElementById('game-cancel-edit-btn').classList.remove('hidden');
+      document.getElementById('game-msg').textContent = '';
+      document.getElementById('game-save-btn').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function cancelEdit() {
+      document.getElementById('g-edit-id').value = '';
+      const nameEl = document.getElementById('g-name');
+      nameEl.value = '';
+      nameEl.classList.remove('ring-1', 'ring-red-500', 'border-red-500');
+      document.getElementById('g-competition-label').value = '';
+      document.getElementById('g-auction-strategy').value = 'SEQUENTIAL';
+      document.getElementById('game-form-title').textContent = 'New Draft Game';
+      document.getElementById('game-save-btn').textContent = 'Create Draft';
+      document.getElementById('game-cancel-edit-btn').classList.add('hidden');
+      rememberGameConfiguration();
+    }
+
+    async function publishGame(id) {
+      const msg = document.getElementById('game-msg');
+      const res = await fetch(`/admin/game/${id}/publish`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) {
+        msg.className = 'mt-4 text-xs text-emerald-400';
+        msg.textContent = `Game ${id} published.`;
+        await loadGames();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + (d.error || res.statusText);
+      }
+    }
+
+    async function startAuction(id) {
+      const msg = document.getElementById('game-msg');
+      const res = await fetch(`/admin/game/${id}/start-auction`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) {
+        msg.className = 'mt-4 text-xs text-emerald-400';
+        msg.textContent = `Auction started for game ${id}.`;
+        await loadGames();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + (d.error || res.statusText);
+      }
+    }
+
+    async function startGame(id) {
+      const msg = document.getElementById('game-msg');
+      const res = await fetch(`/admin/game/${id}/start-game`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) {
+        msg.className = 'mt-4 text-xs text-emerald-400';
+        msg.textContent = `Game ${id} started.`;
+        await loadGames();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + (d.error || res.statusText);
+      }
+    }
+
+    async function deleteGame(id) {
+      if (!confirm(`Delete draft game ${id}?`)) return;
+      const msg = document.getElementById('game-msg');
+      const res = await fetch(`/admin/game/${id}`, {
+        method: 'DELETE', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) {
+        msg.className = 'mt-4 text-xs text-emerald-400';
+        msg.textContent = `Game ${id} deleted.`;
+        cancelEdit();
+        await loadGames();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + (d.error || res.statusText);
+      }
+    }
+
+    async function cancelGame(id) {
+      if (!confirm(`Cancel game ${id}?`)) return;
+      const msg = document.getElementById('game-msg');
+      const res = await fetch(`/admin/game/${id}/cancel`, {
+        method: 'POST', headers: { 'X-Admin-Secret': ADMIN_SECRET() }
+      });
+      if (res.ok) {
+        msg.className = 'mt-4 text-xs text-emerald-400';
+        msg.textContent = `Game ${id} cancelled.`;
+        await loadGames();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        msg.className = 'mt-4 text-xs text-red-400';
+        msg.textContent = 'Error: ' + (d.error || res.statusText);
+      }
+    }
+
+    function renderGamesList() {
+      const showAll = document.getElementById('show-completed').checked;
+      const games = showAll ? allGames
+        : allGames.filter(g => ['DRAFT','CREATED','AUCTION','PLAYING'].includes(g.status));
+      const body = document.getElementById('games-list-body');
+      const markup = games.length ? games.map(g => {
+        const isDraft = g.status === 'DRAFT';
+        const teams = (g.participatingTeams || []).map(t => t.name).join(', ') || '—';
+        const compLabel = g.competitionLabel
+          ? `<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-rose-500/15 text-rose-300">${esc(g.competitionLabel)}</span>`
+          : '<span class="text-slate-600">—</span>';
+        let actions;
+        if (isDraft) {
+          actions = `<button onclick="editGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-sky-700/60 hover:bg-sky-600/70 text-white mr-1">Edit</button>
+                     <button onclick="publishGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-emerald-700/60 hover:bg-emerald-600/70 text-white mr-1">Publish</button>
+                     <button onclick="deleteGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-red-700/60 hover:bg-red-600/70 text-white">Delete</button>`;
+        } else if (g.status === 'CREATED') {
+          actions = `<button onclick="startAuction(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-emerald-700/60 hover:bg-emerald-600/70 text-white mr-1">Start Auction</button>
+                     <button onclick="cancelGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-red-700/60 hover:bg-red-600/70 text-white">Cancel</button>`;
+        } else if (g.status === 'AUCTION') {
+          actions = `<button onclick="startGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-emerald-700/60 hover:bg-emerald-600/70 text-white mr-1">Start Game</button>
+                     <button onclick="cancelGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-red-700/60 hover:bg-red-600/70 text-white">Cancel</button>`;
+        } else if (g.status === 'PLAYING') {
+          actions = `<button onclick="cancelGame(${g.gameId})" class="rounded px-2 py-0.5 text-xs bg-red-700/60 hover:bg-red-600/70 text-white">Cancel</button>`;
+        } else {
+          actions = '<span class="text-slate-600">—</span>';
+        }
+        return `<tr class="text-slate-300 hover:bg-ink-750/50">
+          <td class="px-3 py-2 tabular-nums text-slate-500">${g.gameId}</td>
+          <td class="px-3 py-2 font-medium text-white">${esc(g.gameName || '—')}</td>
+          <td class="px-3 py-2"><span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[g.status] || ''}">${g.status}</span></td>
+          <td class="px-3 py-2 text-slate-400 text-xs">${esc(g.mapName || '—')}</td>
+          <td class="px-3 py-2 tabular-nums">${fmt(g.startingBalance)}</td>
+          <td class="px-3 py-2 tabular-nums">${fmt(g.playingTicks)} ticks</td>
+          <td class="px-3 py-2">${compLabel}</td>
+          <td class="px-3 py-2 text-slate-400 text-xs" title="${esc(teams)}">${esc(teams)}</td>
+          <td class="actions-cell px-3 py-2"><div class="game-actions">${actions}</div></td>
+        </tr>`;
+      }).join('') : `<tr><td colspan="9" class="px-3 py-6 text-center text-slate-500">No games yet.</td></tr>`;
+      if (markup !== renderGamesList._lastMarkup) {
+        body.innerHTML = markup;
+        renderGamesList._lastMarkup = markup;
+      }
+    }
+  </script>
+  <script src="admin-auth.js"></script>
+</html>

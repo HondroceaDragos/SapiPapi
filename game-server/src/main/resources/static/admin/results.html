@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>The Spice Rush - Results</title>
+  <link rel="stylesheet" href="teams.css">
+  <link rel="stylesheet" href="results.css">
+  <link rel="stylesheet" href="spice-theme.css">
+</head>
+<body>
+  <div id="login-gate" class="login-gate">
+    <section class="panel login-panel" aria-labelledby="login-title">
+      <h1 id="login-title">The Spice Rush</h1>
+      <p>Admin Console</p>
+      <label for="secret-input">Admin Secret</label>
+      <input id="secret-input" type="password" autocomplete="current-password" placeholder="Enter admin secret">
+      <p id="login-error" class="error hidden">Invalid secret. Try again.</p>
+      <button id="login-button" class="primary" type="button">Unlock</button>
+    </section>
+  </div>
+
+  <main id="app" class="hidden">
+    <header>
+      <a href="dashboard.html">&larr; Dashboard</a>
+      <h1>Results</h1>
+      <p>Choose a game to view its saved standings and final state.</p>
+    </header>
+    <div class="results-grid">
+      <section class="panel game-picker" aria-labelledby="games-title">
+        <div class="picker-heading">
+          <h2 id="games-title">All games <span id="game-count"></span></h2>
+          <button id="refresh-games" type="button">Refresh</button>
+        </div>
+        <label for="game-search">Find a game</label>
+        <input id="game-search" type="search" placeholder="Name, map, status or game ID" autocomplete="off">
+        <p id="games-message" role="status" aria-live="polite">Unlock to load games.</p>
+        <ul id="games-list" aria-label="Games"></ul>
+      </section>
+      <section id="result-detail" class="result-detail" aria-label="Selected game results" aria-busy="false">
+        <div class="panel"><p>Select a game to view its results.</p></div>
+      </section>
+    </div>
+  </main>
+  <script src="results.js"></script>
+  <script src="admin-auth.js"></script>
+</body>
+</html>

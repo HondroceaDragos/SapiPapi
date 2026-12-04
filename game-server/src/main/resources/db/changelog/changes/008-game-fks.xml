@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+  <changeSet id="006" author="hackathon">
+
+    <!-- auction_round: add game_id FK -->
+    <addColumn tableName="auction_round">
+      <column name="game_id" type="BIGINT"/>
+    </addColumn>
+    <addForeignKeyConstraint baseTableName="auction_round" baseColumnNames="game_id"
+        constraintName="fk_ar_game" referencedTableName="game" referencedColumnNames="id"/>
+
+    <!-- supplier_contract: add game_id FK -->
+    <addColumn tableName="supplier_contract">
+      <column name="game_id" type="BIGINT"/>
+    </addColumn>
+    <addForeignKeyConstraint baseTableName="supplier_contract" baseColumnNames="game_id"
+        constraintName="fk_sc_game" referencedTableName="game" referencedColumnNames="id"/>
+
+    <!-- transaction_log: add game_id FK -->
+    <addColumn tableName="transaction_log">
+      <column name="game_id" type="BIGINT"/>
+    </addColumn>
+    <addForeignKeyConstraint baseTableName="transaction_log" baseColumnNames="game_id"
+        constraintName="fk_tl_game" referencedTableName="game" referencedColumnNames="id"/>
+
+    <!-- shelf_inventory: drop old unique constraint, add game_id, recreate with game scope -->
+    <sql dbms="h2">ALTER TABLE shelf_inventory DROP CONSTRAINT IF EXISTS
+        SHELF_INVENTORY_STORE_ID_PRODUCT_CATEGORY_QUALITY_TIER_KEY;</sql>
+    <sql dbms="postgresql">ALTER TABLE shelf_inventory DROP CONSTRAINT IF EXISTS
+        shelf_inventory_store_id_product_category_quality_tier_key;</sql>
+    <addColumn tableName="shelf_inventory">
+      <column name="game_id" type="BIGINT"/>
+    </addColumn>
+    <addUniqueConstraint tableName="shelf_inventory"
+        columnNames="game_id,store_id,product_category,quality_tier"
+        constraintName="uq_si_game_store_sku"/>
+    <addForeignKeyConstraint baseTableName="shelf_inventory" baseColumnNames="game_id"
+        constraintName="fk_si_game" referencedTableName="game" referencedColumnNames="id"/>
+
+    <!-- store_pricing: same treatment -->
+    <sql dbms="h2">ALTER TABLE store_pricing DROP CONSTRAINT IF EXISTS
+        STORE_PRICING_STORE_ID_PRODUCT_CATEGORY_QUALITY_TIER_KEY;</sql>
+    <sql dbms="postgresql">ALTER TABLE store_pricing DROP CONSTRAINT IF EXISTS
+        store_pricing_store_id_product_category_quality_tier_key;</sql>
+    <addColumn tableName="store_pricing">
+      <column name="game_id" type="BIGINT"/>
+    </addColumn>
+    <addUniqueConstraint tableName="store_pricing"
+        columnNames="game_id,store_id,product_category,quality_tier"
+        constraintName="uq_sp_game_store_sku"/>
+    <addForeignKeyConstraint baseTableName="store_pricing" baseColumnNames="game_id"
+        constraintName="fk_sp_game" referencedTableName="game" referencedColumnNames="id"/>
+
+  </changeSet>
+</databaseChangeLog>
