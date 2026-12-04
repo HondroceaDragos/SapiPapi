@@ -5,28 +5,57 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Client sends REST requests to the game server on behalf of one team.
 type Client struct {
-	baseURL string
-	apiKey  string
-	http    *http.Client // reuse one HTTP client for connection pooling
+	baseURL  string
+	apiKey   string
+	restHTTP *http.Client
+	sseHTTP  *http.Client
+	limiter  *RateLimiter
 }
 
 // New creates a Client for the given server URL and team API key.
 func New(baseURL, apiKey string) *Client {
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     90 * time.Second,
+	}
 	return &Client{
-		baseURL: baseURL,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
-		http:    &http.Client{},
+		restHTTP: &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: transport,
+		},
+		sseHTTP: &http.Client{
+			// No overall timeout for long-lived SSE stream.
+			Transport: transport,
+		},
+		limiter: NewRateLimiter(),
 	}
 }
 
+// Limiter returns the client's rate limiter.
+func (c *Client) Limiter() *RateLimiter {
+	return c.limiter
+}
+
 // GetSuppliers fetches the full supplier list from GET /suppliers.
-// Called once at startup — the supplier list never changes during a game.
 func (c *Client) GetSuppliers(ctx context.Context) ([]Supplier, error) {
 	var suppliers []Supplier
 	if err := c.get(ctx, "/suppliers", &suppliers); err != nil {
@@ -36,7 +65,6 @@ func (c *Client) GetSuppliers(ctx context.Context) ([]Supplier, error) {
 }
 
 // GetMyTeamName resolves the real team name for this bot's API key via GET /teams/me.
-// Called once at startup so the state can match leaderboard entries by name.
 func (c *Client) GetMyTeamName(ctx context.Context) (string, error) {
 	me, err := c.GetMe(ctx)
 	if err != nil {
@@ -45,7 +73,7 @@ func (c *Client) GetMyTeamName(ctx context.Context) (string, error) {
 	return me.TeamName, nil
 }
 
-// GetMe fetches the team name and current balance via GET /teams/me.
+// GetMe fetches the team name, display name, and current balance via GET /teams/me.
 func (c *Client) GetMe(ctx context.Context) (*TeamInfo, error) {
 	var result TeamInfo
 	if err := c.get(ctx, "/teams/me", &result); err != nil {
@@ -54,23 +82,53 @@ func (c *Client) GetMe(ctx context.Context) (*TeamInfo, error) {
 	return &result, nil
 }
 
-// GetGameState fetches the current phase and tick via GET /game/state.
+// GetGameState fetches the current phase, tick, auction settings, stores, and zones via GET /game/state.
 func (c *Client) GetGameState(ctx context.Context) (*GameStateInfo, error) {
 	var result GameStateInfo
 	if err := c.get(ctx, "/game/state", &result); err != nil {
 		return nil, err
 	}
+	if result.AuctionSettings != nil && result.AuctionSettings.BidCooldownMs > 0 {
+		c.limiter.SetBidCooldown(result.AuctionSettings.BidCooldownMs)
+	}
 	return &result, nil
 }
 
-// PlaceBid submits a bid for the current auction round via POST /auction/bid.
+// GetStore fetches detailed store info (including shelfCapacity) via GET /stores/{id}.
+func (c *Client) GetStore(ctx context.Context, storeId int64) (*StoreDetail, error) {
+	var result StoreDetail
+	if err := c.get(ctx, fmt.Sprintf("/stores/%d", storeId), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// GetLeaderboard fetches the current rankings via GET /leaderboard.
+func (c *Client) GetLeaderboard(ctx context.Context) ([]LeaderboardEntry, error) {
+	var result []LeaderboardEntry
+	if err := c.get(ctx, "/leaderboard", &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// PlaceBid submits a bid for the given auction round via POST /auction/bid.
+// Respects the auction bid cooldown before sending.
 func (c *Client) PlaceBid(ctx context.Context, roundId, amount int64) error {
+	if err := c.limiter.ReserveBidSlot(ctx); err != nil {
+		return err
+	}
 	return c.post(ctx, "/auction/bid", BidRequest{RoundId: roundId, Amount: amount})
 }
 
 // SubmitContract submits a supplier contract via POST /contracts.
 func (c *Client) SubmitContract(ctx context.Context, req ContractRequest) error {
 	return c.post(ctx, "/contracts", req)
+}
+
+// CancelContract cancels an existing QUEUED or ACTIVE contract via DELETE /contracts/{id}.
+func (c *Client) CancelContract(ctx context.Context, contractId int64) error {
+	return c.doJSON(ctx, http.MethodDelete, fmt.Sprintf("/contracts/%d", contractId), nil, nil)
 }
 
 // SetPricing sets the shelf price for one product/quality slot via PUT /stores/{id}/pricing.
@@ -81,48 +139,112 @@ func (c *Client) SetPricing(ctx context.Context, storeId int64, req PricingReque
 // --- internal helpers ---
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-Api-Key", c.apiKey)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return c.doJSON(ctx, http.MethodGet, path, nil, out)
 }
 
 func (c *Client) post(ctx context.Context, path string, body any) error {
-	return c.sendJSON(ctx, http.MethodPost, path, body)
+	return c.doJSON(ctx, http.MethodPost, path, body, nil)
 }
 
 func (c *Client) put(ctx context.Context, path string, body any) error {
-	return c.sendJSON(ctx, http.MethodPut, path, body)
+	return c.doJSON(ctx, http.MethodPut, path, body, nil)
 }
 
-func (c *Client) sendJSON(ctx context.Context, method, path string, body any) error {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return err
+func (c *Client) doJSON(ctx context.Context, method, path string, body any, out any) error {
+	isMutation := method != http.MethodGet && method != http.MethodHead
+	var payload []byte
+	if body != nil {
+		var err error
+		payload, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(b))
-	if err != nil {
+
+	const maxAttempts = 2
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if err := c.limiter.Wait(ctx, isMutation); err != nil {
+			return err
+		}
+
+		var bodyReader io.Reader
+		if payload != nil {
+			bodyReader = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("X-Api-Key", c.apiKey)
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+
+		resp, err := c.restHTTP.Do(req)
+		if err != nil {
+			return err
+		}
+
+		if resp.StatusCode >= 400 {
+			apiErr := parseAPIError(method, path, resp)
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusTooManyRequests {
+				c.limiter.NotifyRateLimited(apiErr)
+				// Retry transient global/mutation request limit once after backoff;
+				// surface BID_RATE_LIMITED and CONTRACT_LIMIT directly to caller.
+				if apiErr.Code != "BID_RATE_LIMITED" && apiErr.Code != "CONTRACT_LIMIT" && attempt+1 < maxAttempts {
+					continue
+				}
+			}
+			return apiErr
+		}
+
+		if out != nil {
+			err = json.NewDecoder(resp.Body).Decode(out)
+		}
+		resp.Body.Close()
 		return err
-	}
-	req.Header.Set("X-Api-Key", c.apiKey)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
 	}
 	return nil
+}
+
+func parseAPIError(method, path string, resp *http.Response) *APIError {
+	apiErr := &APIError{
+		Method:      method,
+		Path:        path,
+		StatusCode:  resp.StatusCode,
+		LimitBudget: resp.Header.Get("X-Limit-Budget"),
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "" {
+		if secs, err := strconv.Atoi(strings.TrimSpace(ra)); err == nil && secs > 0 {
+			apiErr.RetryAfter = time.Duration(secs) * time.Second
+		}
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if len(raw) > 0 {
+		var body struct {
+			Code         string            `json:"code"`
+			Error        string            `json:"error"`
+			RetryAfterMs int64             `json:"retryAfterMs"`
+			Errors       map[string]string `json:"errors"`
+		}
+		if json.Unmarshal(raw, &body) == nil {
+			apiErr.Code = body.Code
+			apiErr.Message = body.Error
+			apiErr.RetryAfterMs = body.RetryAfterMs
+			apiErr.FieldErrors = body.Errors
+		} else {
+			apiErr.Message = strings.TrimSpace(string(raw))
+		}
+	}
+	return apiErr
+}
+
+// AsAPIError extracts *APIError from err if present.
+func AsAPIError(err error) (*APIError, bool) {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr, true
+	}
+	return nil, false
 }

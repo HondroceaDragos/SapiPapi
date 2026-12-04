@@ -1,0 +1,108 @@
+# ExprStrategy configuration for SpiceRush playbot.
+# Changes to this file are hot-reloaded automatically between ticks.
+#
+# Built-in math helpers available in all expr-lang expressions:
+#   min(...), max(...), clamp(v, lo, hi), floor(v), ceil(v), round(v)
+
+game:
+  # Game parameters not exposed via GET /game/state (defaults match server GameProperties).
+  # Update these if the organizer configures custom tournament values.
+  playing_ticks: 2500
+  demand_elasticity_k: 3.0
+  demand_per_customer: 1.5
+  fulfillment_target: 0.8
+  fulfillment_reward_scale: 0.02
+  stockout_penalty_scale: 0.05
+  rating_delta_scale: 0.05
+  max_contract_duration_fraction: 0.1
+  contract_cancel_penalty_percent: 20
+  max_live_contracts: 256
+  max_total_contracts: 5000
+
+auction:
+  # Fraction of startingBalance reserved for initial supplier contracts.
+  cash_reserve_fraction: 0.25
+  # Only place escalating bids when msRemaining <= snipe_window_ms (0 = bid immediately).
+  snipe_window_ms: 2500
+  # Stop attempting bids if fewer than reserve_buffer_ms remain (latency safety margin).
+  reserve_buffer_ms: 450
+
+  # Variables:
+  #   balance, startingBalance, wonStores, pendingBids, maxStores, remainingSlots,
+  #   shelfCapacity, zoneCount, totalZonePop, estCustomers, estDemandPerTick, estCompetitors,
+  #   avgWholesaleCost, minWholesaleCost, reservationPrice, optimalPrice, estUnitMargin,
+  #   playingTicks, roundDurationSec, currentHighBid, minBid, maxBid, msRemaining,
+  #   restricted, openRoundsCount, totalStores, totalZones, reserveCash, maxAffordable,
+  #   snipeWindowMs, demandElasticityK, demandPerCustomer
+  bid_value_expr: |
+    remainingSlots <= 0 ? 0 :
+    min(
+      maxAffordable,
+      max(
+        minBid,
+        estDemandPerTick * estUnitMargin * min(playingTicks, 40) * 0.35
+        * (shelfCapacity > 0 ? min(1.0, shelfCapacity / max(1.0, estDemandPerTick * 1.5)) : 1.0)
+      ) / max(1.0, remainingSlots * 0.75)
+    )
+
+  # Same variables plus maxValuation (output of bid_value_expr). Return 0 to hold/pass.
+  bid_amount_expr: |
+    currentHighBid >= maxValuation ? 0 :
+    snipeWindowMs > 0 && msRemaining > snipeWindowMs && currentHighBid > 0 ? 0 :
+    min(maxValuation, max(minBid, currentHighBid + max(1, floor((maxValuation - currentHighBid) * 0.15))))
+
+contracts:
+  # Variables:
+  #   tick, playingTicks, ticksLeft, maxDuration, balance,
+  #   shelfCapacity, usedShelf, freeShelf, rating, price,
+  #   estDemandPerTick, lastTickSold, currentStock,
+  #   activeIncomingNext, activeIncomingNext2, queuedIncoming,
+  #   projectedSupplyNext2, projectedShelfAfter1,
+  #   avgWholesaleCost, minWholesaleCost, reservationPrice,
+  #   supplierPrice, supplierCapacity, supplierUsed, supplierFree,
+  #   supplierUtilization, supplierQueuedQty, stockoutStreak, cancelPenaltyPercent
+  target_qty_expr: |
+    ticksLeft <= 1 ? 0 :
+    floor(clamp(
+      max(estDemandPerTick, lastTickSold) * 1.05 - projectedSupplyNext2 - max(0, projectedShelfAfter1 - estDemandPerTick),
+      0,
+      min(supplierFree, max(0, shelfCapacity - projectedShelfAfter1 - projectedSupplyNext2))
+    ))
+
+  offer_price_expr: |
+    supplierUtilization > 0.85 || stockoutStreak > 0
+      ? min(reservationPrice - 2, supplierPrice + max(1, floor(supplierPrice * 0.12)))
+      : (supplierUtilization > 0.65 ? supplierPrice + 1 : supplierPrice)
+
+  duration_expr: |
+    clamp(ticksLeft - 1, 2, maxDuration)
+
+pricing:
+  # Minimum integer price change required before calling PUT /stores/{id}/pricing.
+  min_price_delta: 1
+
+  # Variables:
+  #   tick, playingTicks, ticksLeft, storeId, rating, ratingDelta,
+  #   shelfCapacity, usedShelf, incomingNextTick, currentPrice,
+  #   avgWholesaleCost, minWholesaleCost, marginalCost, reservationPrice,
+  #   profitOptPrice, clearingPrice, zoneCount, totalZonePop,
+  #   estCustomers, estMaxDemand, estWillingDemand, estCompetitors,
+  #   competitorAvgPrice, competitorMinPrice, lastTickSold, lastTickRevenue,
+  #   stockoutOccurred, demandElasticityK, demandPerCustomer, fulfillmentTarget
+  initial_price_expr: |
+    max(minWholesaleCost + 1, round((reservationPrice + minWholesaleCost) / 2.0))
+
+  price_expr: |
+    ticksLeft <= 1
+      ? max(minWholesaleCost + 1, round(usedShelf > 0 && clearingPrice > minWholesaleCost ? max(clearingPrice, profitOptPrice * 0.9) : profitOptPrice))
+      : clamp(
+          usedShelf <= 0
+            ? profitOptPrice
+            : (clearingPrice > profitOptPrice
+                ? clearingPrice
+                : (competitorAvgPrice > 0 && estCompetitors >= 2
+                    ? (profitOptPrice * 0.75 + competitorAvgPrice * 0.25)
+                    : profitOptPrice - (stockoutOccurred ? 0 : (rating < 3.5 ? 1 : 0)))),
+          max(minWholesaleCost + 1, marginalCost + 1),
+          max(minWholesaleCost + 2, reservationPrice - 1)
+        )

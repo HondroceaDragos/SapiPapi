@@ -12,9 +12,9 @@ import (
 )
 
 // Event is a discriminated union of all possible SSE event types.
-// Only one field will be non-nil per event.
-// Using a struct with pointer fields is idiomatic Go for sum types.
+// Connected is true when an SSE connection (or reconnect) has been established.
 type Event struct {
+	Connected bool
 	Tick      *TickEvent
 	Auction   *AuctionEvent
 	Market    *MarketEvent
@@ -23,30 +23,61 @@ type Event struct {
 }
 
 // StreamEvents opens GET /stream and sends parsed events to the returned channel.
-// It reconnects automatically if the connection drops.
+// It reconnects automatically with exponential backoff if the connection drops.
 // The channel is closed when ctx is cancelled.
 func (c *Client) StreamEvents(ctx context.Context) <-chan Event {
-	// Make a buffered channel so the SSE goroutine never blocks on send
-	ch := make(chan Event, 16)
+	ch := make(chan Event, 256)
 
-	// 'go' starts a goroutine — a lightweight concurrent function.
-	// This goroutine runs concurrently with the caller.
 	go func() {
 		defer close(ch)
+
+		backoff := 500 * time.Millisecond
+		const maxBackoff = 15 * time.Second
+		var lastOpen time.Time
+
 		for {
-			// Check if the caller has cancelled (e.g. on shutdown)
 			select {
 			case <-ctx.Done():
 				return
 			default:
 			}
 
-			if err := c.readStream(ctx, ch); err != nil {
-				if ctx.Err() != nil {
-					return // context cancelled, stop cleanly
+			// Honor the server's 12 reconnects/min allowance (~5s steady-state spacing)
+			// when reconnecting repeatedly after short-lived connections.
+			if !lastOpen.IsZero() {
+				sinceLast := time.Since(lastOpen)
+				if sinceLast < 5200*time.Millisecond && backoff < 5200*time.Millisecond {
+					backoff = 5200 * time.Millisecond
 				}
-				slog.Warn("SSE stream error, reconnecting in 2s", "err", err)
-				time.Sleep(2 * time.Second)
+			}
+			lastOpen = time.Now()
+
+			connStart := time.Now()
+			err := c.readStream(ctx, ch)
+			if ctx.Err() != nil {
+				return
+			}
+
+			// If the stream stayed healthy for >= 30s, reset backoff.
+			if time.Since(connStart) >= 30*time.Second {
+				backoff = 500 * time.Millisecond
+			}
+			if apiErr, ok := AsAPIError(err); ok && apiErr.StatusCode == http.StatusTooManyRequests {
+				wait := apiErr.RetryAfter
+				if wait < 5*time.Second {
+					wait = 5 * time.Second
+				}
+				backoff = wait
+			}
+
+			slog.Warn("SSE stream disconnected, reconnecting", "err", err, "backoff", backoff)
+			if sleepErr := sleepWithContext(ctx, backoff); sleepErr != nil {
+				return
+			}
+
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
 			}
 		}
 	}()
@@ -54,67 +85,88 @@ func (c *Client) StreamEvents(ctx context.Context) <-chan Event {
 	return ch
 }
 
-// readStream opens one SSE connection and reads events until an error occurs.
+// readStream opens one SSE connection and reads events until EOF or error.
 func (c *Client) readStream(ctx context.Context, ch chan<- Event) error {
 	url := fmt.Sprintf("%s/stream", c.baseURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	// SSE uses Accept: text/event-stream
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("X-Api-Key", c.apiKey)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.sseHTTP.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("stream: HTTP %d", resp.StatusCode)
+		apiErr := parseAPIError(http.MethodGet, "/stream", resp)
+		return apiErr
 	}
 
 	slog.Info("SSE stream connected")
+	select {
+	case ch <- Event{Connected: true}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 
-	// SSE wire format:
-	//   event: tick
-	//   data: {"tick":1,...}
-	//   (blank line = end of event)
 	var eventName string
+	var dataLines []string
 	scanner := bufio.NewScanner(resp.Body)
+	// Support large payloads (many zones/stores/teams) up to 4 MiB.
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+
+	flushEvent := func() {
+		if len(dataLines) == 0 {
+			eventName = ""
+			return
+		}
+		data := strings.Join(dataLines, "\n")
+		name := eventName
+		eventName = ""
+		dataLines = nil
+
+		if name == "heartbeat" {
+			return
+		}
+		ev, parseErr := parseEvent(name, data)
+		if parseErr != nil {
+			slog.Debug("failed to parse SSE event", "name", name, "err", parseErr)
+			return
+		}
+		select {
+		case ch <- ev:
+		case <-ctx.Done():
+		}
+	}
+
 	for scanner.Scan() {
 		line := scanner.Text()
-
 		if line == "" {
-			// Blank line resets for the next event
-			eventName = ""
+			flushEvent()
 			continue
 		}
-
+		if strings.HasPrefix(line, ":") {
+			// SSE comment
+			continue
+		}
 		if strings.HasPrefix(line, "event:") {
 			eventName = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 			continue
 		}
-
 		if strings.HasPrefix(line, "data:") {
-			data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			ev, err := parseEvent(eventName, data)
-			if err != nil {
-				slog.Debug("failed to parse event", "name", eventName, "err", err)
-				continue
-			}
-			// Non-blocking send: if the channel is full, drop the event.
-			// This prevents the SSE goroutine from backing up if strategy is slow.
-			select {
-			case ch <- ev:
-			default:
-				slog.Debug("event channel full, dropping event", "name", eventName)
-			}
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
 	}
+	flushEvent()
 
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("stream closed by server (EOF)")
 }
 
 // parseEvent decodes a raw SSE data string into a typed Event.

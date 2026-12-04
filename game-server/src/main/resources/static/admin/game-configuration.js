@@ -10,7 +10,7 @@
     name: ['g-name', ''],
     competitionLabel: ['g-competition-label', null],
     startingBalance: ['g-balance', 100000],
-    playingTicks: ['g-ticks', 50],
+    playingTicks: ['g-ticks', 500],
     tickIntervalMs: ['g-tick', 2000],
     auctionRoundDurationSeconds: ['g-auction', 10],
     auctionStrategy: ['g-auction-strategy', 'SEQUENTIAL'],

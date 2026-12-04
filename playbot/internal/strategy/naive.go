@@ -32,11 +32,9 @@ type NaiveStrategy struct {
 	// phase to avoid spamming bids every tick for the same round.
 	lastBidRounds map[int64]bool
 
-	// pendingBids counts successful PlaceBid calls that have not yet been
-	// confirmed via SSE (i.e. WonStores hasn't caught up yet). Used together
-	// with WonStores to stop bidding as soon as we've placed one winning bid,
-	// without waiting for the SSE round-trip.
-	pendingBids int
+	// pendingRounds tracks round IDs where PlaceBid succeeded and we are waiting
+	// for SSE/round-close confirmation. Pruned when a round closes or we are outbid.
+	pendingRounds map[int64]bool
 
 	// pricedSlots tracks which (storeId, category, tier) combinations have
 	// already been priced so we don't spam the server with repeat calls.
@@ -52,6 +50,7 @@ func New(cfg Config, c *client.Client, s *game.State) *NaiveStrategy {
 		client:        c,
 		state:         s,
 		lastBidRounds: make(map[int64]bool),
+		pendingRounds: make(map[int64]bool),
 		pricedSlots:   make(map[string]bool),
 	}
 }
@@ -78,6 +77,14 @@ func (n *NaiveStrategy) OnTick(ctx context.Context) {
 
 // handleAuction decides whether to bid and how much, iterating all open rounds.
 func (n *NaiveStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
+	// Prune pendingRounds that have closed or where another team took the lead.
+	for rId := range n.pendingRounds {
+		a, open := snap.ActiveAuctions[rId]
+		if !open || (a.CurrentLeader != "" && a.CurrentLeader != snap.TeamName) {
+			delete(n.pendingRounds, rId)
+		}
+	}
+
 	if len(snap.ActiveAuctions) == 0 {
 		return // no auction rounds open right now
 	}
@@ -99,8 +106,8 @@ func (n *NaiveStrategy) handleSingleAuction(ctx context.Context, snap game.Snaps
 	// pendingBids covers the window between a successful PlaceBid call and the SSE
 	// confirmation that increments WonStores — prevents winning multiple stores in
 	// fast successive rounds before SSE catches up.
-	if snap.WonStores+n.pendingBids > 0 && !auction.Restricted {
-		slog.Debug("auction: sitting out, already own a store", "wonStores", snap.WonStores, "pendingBids", n.pendingBids)
+	if snap.WonStores+len(n.pendingRounds) > 0 && !auction.Restricted {
+		slog.Debug("auction: sitting out, already own or leading a store", "wonStores", snap.WonStores, "pendingRounds", len(n.pendingRounds))
 		return
 	}
 
@@ -125,7 +132,7 @@ func (n *NaiveStrategy) handleSingleAuction(ctx context.Context, snap game.Snaps
 		return
 	}
 	n.lastBidRounds[auction.RoundId] = true
-	n.pendingBids++ // optimistic: treat this as a won store until SSE confirms
+	n.pendingRounds[auction.RoundId] = true
 }
 
 // handleContracts signs supplier contracts up to the configured maximum.
