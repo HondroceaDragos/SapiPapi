@@ -81,7 +81,8 @@ type ExprStrategy struct {
 	// Auction tracking.
 	optimisticLeads map[int64]int64 // roundId -> endsAtEpochMs
 	lastBidAt       map[int64]time.Time
-	roundValuations map[int64]int64 // roundId -> cached maxValuation
+	roundValuations map[int64]int64            // roundId -> cached maxValuation
+	seenZoneStores  map[string]map[string]bool // zoneName -> set of storeNames seen in AuctionEvents
 	baselines       mapBaselines
 
 	// Store & contract tracking across ticks.
@@ -102,6 +103,7 @@ func NewExpr(cfgMgr *ConfigManager, c *client.Client, s *game.State) *ExprStrate
 		optimisticLeads:  make(map[int64]int64),
 		lastBidAt:        make(map[int64]time.Time),
 		roundValuations:  make(map[int64]int64),
+		seenZoneStores:   make(map[string]map[string]bool),
 		telemetry:        make(map[string]*storeTelemetry),
 		prevQty:          make(map[int64]int),
 		trackedContracts: make(map[int64]*trackedContract),
@@ -166,6 +168,7 @@ func (e *ExprStrategy) resetTracking() {
 	e.optimisticLeads = make(map[int64]int64)
 	e.lastBidAt = make(map[int64]time.Time)
 	e.roundValuations = make(map[int64]int64)
+	e.seenZoneStores = make(map[string]map[string]bool)
 	e.baselines = mapBaselines{}
 	e.telemetry = make(map[string]*storeTelemetry)
 	e.prevContracts = nil
@@ -340,8 +343,17 @@ func (e *ExprStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
 		return
 	}
 
+	// Record seen store -> zone memberships from open auction events.
+	for _, a := range snap.ActiveAuctions {
+		for _, zName := range a.ZoneNames {
+			if e.seenZoneStores[zName] == nil {
+				e.seenZoneStores[zName] = make(map[string]bool)
+			}
+			e.seenZoneStores[zName][a.StoreName] = true
+		}
+	}
+
 	reserveCash := float64(startingBalance) * cfg.Auction.CashReserveFraction
-	maxAffordable := math.Max(0, float64(snap.Balance)-reserveCash)
 	// Also keep enough cash for any rounds we are already leading in ZONE_PARALLEL.
 	var committedOpenBid int64
 	for rId, a := range snap.ActiveAuctions {
@@ -351,7 +363,6 @@ func (e *ExprStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
 			committedOpenBid += a.CurrentHighBid + 1
 		}
 	}
-	maxAffordable = math.Max(0, maxAffordable-float64(committedOpenBid))
 
 	reservationPrice := e.baselines.ReservationPrice
 	optimalPrice := e.baselines.OptimalPrice
@@ -389,7 +400,8 @@ func (e *ExprStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
 					if len(z.Stores) > 0 {
 						zoneStoreSum += float64(len(z.Stores))
 					} else {
-						zoneStoreSum += avgStoresPerZone
+						seenCount := float64(len(e.seenZoneStores[zName]))
+						zoneStoreSum += math.Max(avgStoresPerZone, seenCount)
 					}
 				}
 			}
@@ -411,6 +423,8 @@ func (e *ExprStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
 				shelfCap = float64(snap.WorldStores[sId].ShelfCapacity)
 			}
 		}
+		effectiveReserve := math.Max(reserveCash, shelfCap*float64(primarySKU.MinCost)*2.0)
+		maxAffordable := math.Max(0, float64(snap.Balance)-effectiveReserve-float64(committedOpenBid))
 
 		env := AuctionExprEnv{
 			Balance:           float64(snap.Balance),
@@ -440,7 +454,7 @@ func (e *ExprStrategy) handleAuction(ctx context.Context, snap game.Snapshot) {
 			OpenRoundsCount:   float64(len(snap.ActiveAuctions)),
 			TotalStores:       float64(len(snap.WorldStores)),
 			TotalZones:        float64(len(snap.Zones)),
-			ReserveCash:       reserveCash,
+			ReserveCash:       effectiveReserve,
 			MaxAffordable:     maxAffordable,
 			SnipeWindowMs:     float64(cfg.Auction.SnipeWindowMs),
 			DemandElasticityK: cfg.Game.DemandElasticityK,
