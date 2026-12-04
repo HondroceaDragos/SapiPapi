@@ -299,6 +299,8 @@ Higher rating → more customers next tick → more demand to sell into, so rati
 
 The basin is divided into **zones**, each with a population and a set of stores; some stores serve multiple zones and face different rivals in each. Each store has a **shelf capacity** — the maximum `PRODUCE` units it can hold from all suppliers combined. Deliveries use remaining shelf space; overflow is discarded. The bundled local map has **eight zones and 24 stores**. Read the selected map from `GET /game/state` and `GET /stores/{id}`; do not hardcode names, ids, populations or capacities. Map size and team roster are independent. Unbid stores stay unowned and earn nothing.
 
+Each zone in `GET /game/state` includes `id`, `name`, `population` and `storeIds`. Match the IDs in `zones[].storeIds` to `stores[].id` in the same response to discover which stores serve each zone. A store serving multiple zones appears in each zone's `storeIds`.
+
 ---
 
 ## API Reference (per phase)
@@ -312,7 +314,7 @@ Send `X-Api-Key` on every call. Bot action IDs and numeric body fields require J
 | Method | Endpoint | Returns |
 |---|---|---|
 | `GET` | `/teams/me` | `{teamName, displayName, balance}`; identifies you in LOBBY, or in AUCTION/PLAYING if you are on the roster |
-| `GET` | `/game/state` | phase, tick, `auctionSettings`, stores (rating, owner, visible pricing/financials), zones |
+| `GET` | `/game/state` | phase, tick, `auctionSettings`, stores (rating, owner, visible pricing/financials), zones (`id`, `name`, `population`, `storeIds`) |
 | `GET` | `/stores/{id}` | store detail: rating, shelf capacity; stock/price per visibility (404 if not in map) |
 | `GET` | `/suppliers` | suppliers: product, listed price, total + used capacity |
 | `GET` | `/leaderboard` | participating player teams: score, balance, totalRevenue and classification |

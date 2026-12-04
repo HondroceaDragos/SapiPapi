@@ -397,7 +397,7 @@ curl http://localhost:8080/leaderboard \
 |---|---|---|---|
 | `GET` | `/teams/me` | team | Team info; identifies you in LOBBY, or in AUCTION/PLAYING if you are on the roster |
 | `PUT` | `/teams/me` | team | Set a unique display name during LOBBY |
-| `GET` | `/game/state` | team/admin | Current phase, tick and visible world data |
+| `GET` | `/game/state` | team/admin | Current phase, tick and visible world data; `zones[].storeIds` lists each zone's store IDs, matching `stores[].id` |
 | `GET` | `/game/map` | team/admin | Selected map ID and optional renderer geometry |
 | `GET` | `/stream` | team/admin (header) | SSE event stream |
 | `POST` | `/auction/bid` | team | Place a bid |
