@@ -14,6 +14,7 @@ import (
 
 	"github.com/hackathon/playbot/internal/client"
 	"github.com/hackathon/playbot/internal/game"
+	"github.com/hackathon/playbot/internal/ml"
 	"github.com/hackathon/playbot/internal/strategy"
 )
 
@@ -28,6 +29,7 @@ func main() {
 	stratName := flag.String("strategy", "expr", "Strategy to run: expr or naive")
 	configPath := flag.String("config", "", "Path to YAML strategy config (defaults to strategy.yaml if present, else built-in defaults)")
 	expLogPath := flag.String("experience-log", "", "Optional JSONL path to log contract features and outcomes for ML training")
+	mlModelPath := flag.String("ml-model", "", "Optional path to trained Random Forest JSON (e.g. contract_forest.json)")
 
 	// Legacy naive strategy flags (kept for --strategy naive benchmarking)
 	bidMult := flag.Float64("bid-multiplier", 0.3, "Naive: fraction of balance to bid (0.0-1.0)")
@@ -114,6 +116,15 @@ func main() {
 		if *expLogPath != "" {
 			exprStrat.SetExperienceLog(*expLogPath)
 			slog.Info("logging contract experiences", "path", *expLogPath)
+		}
+		if *mlModelPath != "" {
+			rf, rfErr := ml.LoadRandomForest(*mlModelPath)
+			if rfErr != nil {
+				slog.Error("failed to load ML model", "path", *mlModelPath, "err", rfErr)
+				os.Exit(1)
+			}
+			exprStrat.SetMLModel(rf)
+			slog.Info("loaded trained ML contract model", "path", *mlModelPath)
 		}
 		strat = exprStrat
 	case "naive":

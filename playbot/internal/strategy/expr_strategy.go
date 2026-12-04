@@ -90,6 +90,7 @@ type ExprStrategy struct {
 	prevContracts     []client.ContractState
 	prevQty           map[int64]int // storeId -> usedShelfSpace at end of last handled tick
 	experienceLogPath string
+	mlModel           *ml.RandomForest
 	pendingSubs       []pendingSubmission
 	trackedContracts  map[int64]*trackedContract
 }
@@ -113,6 +114,11 @@ func NewExpr(cfgMgr *ConfigManager, c *client.Client, s *game.State) *ExprStrate
 // SetExperienceLog enables appending completed contract outcomes to a JSONL file.
 func (e *ExprStrategy) SetExperienceLog(path string) {
 	e.experienceLogPath = path
+}
+
+// SetMLModel attaches a trained RandomForest model to score contract candidates.
+func (e *ExprStrategy) SetMLModel(rf *ml.RandomForest) {
+	e.mlModel = rf
 }
 
 // OnTick runs one decision cycle for the current game phase.
@@ -1082,6 +1088,50 @@ func (e *ExprStrategy) handleContracts(ctx context.Context, snap game.Snapshot, 
 			if dur < 2 || qty <= 0 {
 				continue
 			}
+			totalCost = offer * int64(qty) * int64(dur)
+		}
+
+		// If a trained RandomForest model is loaded, score candidate (offer, dur)
+		// variations around the expr baseline and pick the highest expected reward.
+		if e.mlModel != nil {
+			offerCands := []int64{sup.PricePerUnit, offer, min(int64(1_000_000), offer+max(int64(1), sup.PricePerUnit/10))}
+			maxAllowedDur := min(maxDuration, int(ticksLeft-1))
+			durCands := []int{2, dur, maxAllowedDur}
+			bestScore := math.Inf(-1)
+			bestOffer, bestDur := offer, dur
+			for _, co := range offerCands {
+				if co < sup.PricePerUnit || co > 1_000_000 {
+					continue
+				}
+				for _, cd := range durCands {
+					if cd < 2 || cd > maxAllowedDur {
+						continue
+					}
+					if co*int64(qty)*int64(cd) > availBalance {
+						continue
+					}
+					f := ml.ContractFeatures{
+						TickProgress:       float64(snap.Tick) / math.Max(1, float64(playingTicks)),
+						SupplierUtil:       util,
+						SupplierQueuedFrac: sQueued / math.Max(1, float64(sup.CapacityPerTick)),
+						ShelfFillRatio:     float64(ms.UsedShelfSpace) / math.Max(1, float64(ms.ShelfCapacity)),
+						DemandToShelfRatio: estWillingDemand / math.Max(1, float64(ms.ShelfCapacity)),
+						IncomingCoverage:   projectedNext2Supply / math.Max(1, estWillingDemand),
+						OfferMarkupRatio:   float64(co) / math.Max(1, float64(sup.PricePerUnit)),
+						QtyToDemandRatio:   float64(qty) / math.Max(1, estWillingDemand),
+						DurationRatio:      float64(cd) / math.Max(1, float64(maxDuration)),
+						RatingNormalized:   ms.Rating / 5.0,
+						StockoutStreak:     float64(tel.StockoutStreak),
+					}
+					if sc := e.mlModel.Predict(f.Vector()); sc > bestScore {
+						bestScore = sc
+						bestOffer = co
+						bestDur = cd
+					}
+				}
+			}
+			offer = bestOffer
+			dur = bestDur
 			totalCost = offer * int64(qty) * int64(dur)
 		}
 

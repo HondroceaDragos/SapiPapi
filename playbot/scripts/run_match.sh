@@ -8,6 +8,7 @@ TICK_MS="${TICK_MS:-500}"
 ROUND_SEC="${ROUND_SEC:-1}"
 STARTING_BALANCE="${STARTING_BALANCE:-100000}"
 EXP_LOG="${EXP_LOG:-training_data.jsonl}"
+ML_MODEL="${ML_MODEL:-contract_forest.json}"
 LOBBY_TIMEOUT_SEC="${LOBBY_TIMEOUT_SEC:-20}"
 # Default match timeout: enough for ~24 auction rounds + playingTicks + 60s buffer.
 DEFAULT_MATCH_TIMEOUT=$(( (PLAYING_TICKS * TICK_MS) / 1000 + ROUND_SEC * 30 + 60 ))
@@ -71,18 +72,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ML_FLAG=()
+if [ -n "$ML_MODEL" ] && [ -f "$ML_MODEL" ]; then
+  echo "Using trained ML model: $ML_MODEL"
+  ML_FLAG=(--ml-model "$ML_MODEL")
+fi
+
 echo "Connecting bots..."
-/tmp/spicerush-bot --server "$BASE" --api-key alpha-key-0000000100000000000000 --strategy expr --config strategy.yaml --experience-log "$EXP_LOG" --log-level info &
+/tmp/spicerush-bot --server "$BASE" --api-key alpha-key-0000000100000000000000 &
 PIDS+=($!)
-/tmp/spicerush-bot --server "$BASE" --api-key beta-key-00000000200000000000000 --strategy expr --config strategy.yaml --experience-log "$EXP_LOG" --log-level warn &
+/home/dani/SpiceRush/playbot/cmd/robots/brute_force_machine --api-key beta-key-00000000200000000000000  &
 PIDS+=($!)
-/tmp/spicerush-bot --server "$BASE" --api-key gamma-key-0000000300000000000000 --strategy expr --config strategy.yaml --experience-log "$EXP_LOG" --log-level warn &
+/home/dani/SpiceRush/playbot/cmd/robots/greedy_muncher  --api-key gamma-key-0000000300000000000000 &
 PIDS+=($!)
-/tmp/spicerush-bot --server "$BASE" --api-key delta-key-0000000400000000000000 --strategy expr --config strategy.yaml --experience-log "$EXP_LOG" --log-level warn &
+/home/dani/SpiceRush/playbot/cmd/robots/high_stakes_bidder  --api-key delta-key-0000000400000000000000 &
 PIDS+=($!)
-/tmp/spicerush-bot --server "$BASE" --api-key epsilon-key-00000050000000000000 --strategy naive --log-level warn &
+/home/dani/SpiceRush/playbot/cmd/robots/steady_grower  --api-key epsilon-key-00000050000000000000  &
 PIDS+=($!)
-/tmp/spicerush-bot --server "$BASE" --api-key eta-key-000000007000000000000000 --strategy naive --log-level warn &
+/home/dani/SpiceRush/playbot/cmd/robots/undercutter  --api-key eta-key-000000007000000000000000  &
 PIDS+=($!)
 
 # Wait up to LOBBY_TIMEOUT_SEC for bots to connect and become active.
