@@ -1,0 +1,81 @@
+suppliers:
+  - name: Red Mesa Harvesters
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 17
+    capacityPerTick: 575
+  - name: Saffron Trail Guild
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 615
+  - name: Sirocco Freight Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 630
+  - name: Dune Runner Syndicate
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 670
+  - name: Ochre Basin Traders
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 690
+  - name: Sunstone Caravaners
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 730
+  - name: Saltwind Logistics
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 765
+  - name: Quartz Well Collective
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 785
+  - name: Cinnabar Spice Works
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 810
+  - name: Topaz Ridge Carriers
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 825
+  - name: Copperhead Supply Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 855
+  - name: Tamarisk Trade Union
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 870
+  - name: Obsidian Freight Lines
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 895
+  - name: Brimstone Combine
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 910
+  - name: Starfall Caravan Guild
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 990
+  - name: Imperial Spice Reserve
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 26
+    capacityPerTick: 1030
