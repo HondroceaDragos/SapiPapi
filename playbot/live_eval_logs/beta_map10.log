@@ -1,0 +1,9 @@
+time=2026-12-05T19:05:33.095+02:00 level=INFO msg="starting playbot" server=http://localhost:8080 strategy=exact
+time=2026-12-05T19:05:33.111+02:00 level=INFO msg="loaded suppliers" count=11
+time=2026-12-05T19:05:33.112+02:00 level=INFO msg="team identified" name="Team Beta" balance=0
+time=2026-12-05T19:05:33.115+02:00 level=INFO msg="using exact strategy" playingTicks=500 elasticityK=3 demandPerCust=1.5 maxDurFrac=0.1 cancelPenaltyPct=20
+time=2026-12-05T19:05:33.126+02:00 level=INFO msg="SSE stream connected"
+time=2026-12-05T19:06:13.923+02:00 level=INFO msg="exact auction bid placed" roundId=1232 store="P08 Tamarisk Post" bid=1 resVal=87560 vGross=1587439 deltaF=849627 msLeft=755 antiDNQ=false
+time=2026-12-05T19:06:18.122+02:00 level=INFO msg="exact auction bid placed" roundId=1233 store="P08 Sienna Market" bid=1 resVal=74643 vGross=1608066 deltaF=1011244 msLeft=780 antiDNQ=false
+time=2026-12-05T19:12:57.674+02:00 level=INFO msg="exact strategy finished" team="Team Beta" rank=2 totalTeams=8 netWorth=2051576 balance=2030545 revenue=8916757 stores=2
+time=2026-12-05T19:12:57.775+02:00 level=INFO msg="game finished — disconnecting"

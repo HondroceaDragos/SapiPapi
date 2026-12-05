@@ -1,0 +1,9 @@
+time=2026-12-05T19:17:43.899+02:00 level=INFO msg="starting playbot" server=http://localhost:8080 strategy=exact
+time=2026-12-05T19:17:43.905+02:00 level=INFO msg="loaded suppliers" count=16
+time=2026-12-05T19:17:43.906+02:00 level=INFO msg="team identified" name="Team Beta" balance=0
+time=2026-12-05T19:17:43.910+02:00 level=INFO msg="using exact strategy" playingTicks=500 elasticityK=3 demandPerCust=1.5 maxDurFrac=0.1 cancelPenaltyPct=20
+time=2026-12-05T19:17:43.921+02:00 level=INFO msg="SSE stream connected"
+time=2026-12-05T19:18:15.817+02:00 level=INFO msg="exact auction bid placed" roundId=1270 store="Cedarbark Dry Goods" bid=1 resVal=92017 vGross=1003345 deltaF=1064673 msLeft=718 antiDNQ=false
+time=2026-12-05T19:18:20.017+02:00 level=INFO msg="exact auction bid placed" roundId=1271 store="Nightsky Caravan Post" bid=1 resVal=83455 vGross=1053624 deltaF=1127650 msLeft=721 antiDNQ=false
+time=2026-12-05T19:26:32.943+02:00 level=INFO msg="exact strategy finished" team="Team Beta" rank=2 totalTeams=8 netWorth=2687758 balance=2674830 revenue=6120482 stores=2
+time=2026-12-05T19:26:33.043+02:00 level=INFO msg="game finished — disconnecting"

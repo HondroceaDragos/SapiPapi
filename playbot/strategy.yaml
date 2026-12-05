@@ -1,0 +1,158 @@
+# ExprStrategy configuration for SpiceRush playbot.
+# Changes to this file are hot-reloaded automatically between ticks.
+#
+# Built-in math helpers available in all expr-lang expressions:
+#   min(...), max(...), clamp(v, lo, hi), floor(v), ceil(v), round(v)
+
+game:
+  # Game parameters not exposed via GET /game/state (defaults match server GameProperties).
+  # Update these if the organizer configures custom tournament values.
+  playing_ticks: 500
+  demand_elasticity_k: 3.0
+  demand_per_customer: 1.5
+  fulfillment_target: 0.8
+  fulfillment_reward_scale: 0.02
+  stockout_penalty_scale: 0.05
+  rating_delta_scale: 0.05
+  max_contract_duration_fraction: 0.1
+  contract_cancel_penalty_percent: 20
+  max_live_contracts: 256
+  max_total_contracts: 5000
+
+exact:
+  # CEM-tuned dimensionless parameters for ExactStrategy (strictly SEQUENTIAL auctions).
+  base_auction_shade: 0.63
+  option_value_weight: 0.50
+  snipe_step_frac: 0.17
+  working_cap_ticks: 4.17
+  anti_dnq_window: 3
+  rating_shadow_horizon: 83.1
+  rating_shadow_scale: 0.83
+  safety_buffer_frac: 0.19
+  queued_act_weight: 0.32
+  stuck_cancel_ticks: 2
+  early_duration_cap: 14
+  queue_bump_step: 2
+  queue_decay_ticks: 4
+  min_split_qty: 40
+  anti_snipe_aggression: 1.0
+
+auction:
+  # Fraction of startingBalance reserved for initial supplier contracts.
+  cash_reserve_fraction: 0.25
+  # Minimum ticks of full-shelf wholesale cost held back as working capital during auctions.
+  working_capital_reserve_ticks: 2.0
+  # Only place escalating bids when msRemaining <= snipe_window_ms (0 = bid immediately).
+  snipe_window_ms: 2500
+  # Stop attempting bids if fewer than reserve_buffer_ms remain (latency safety margin).
+  reserve_buffer_ms: 450
+
+  # Variables:
+  #   balance, startingBalance, wonStores, maxStores, remainingSlots,
+  #   shelfCapacity, zoneCount, totalZonePop, estCustomers, estDemandPerTick, estCompetitors,
+  #   storeScore, storePercentile, remainingRounds, avgWholesaleCost, minWholesaleCost, reservationPrice, optimalPrice, estUnitMargin,
+  #   playingTicks, roundDurationSec, currentHighBid, minBid, maxBid, msRemaining,
+  #   restricted, totalStores, totalZones, reserveCash, maxAffordable,
+  #   snipeWindowMs, demandElasticityK, demandPerCustomer
+  bid_value_expr: |
+    remainingSlots <= 0 ? 0 :
+    (wonStores >= 1 && remainingRounds > remainingSlots + 2 && storePercentile < max(0.0, 0.70 * (1.0 - remainingSlots / max(1.0, remainingRounds - 1.0)))) ? 0 :
+    min(
+      maxAffordable,
+      max(
+        minBid,
+        estDemandPerTick * estUnitMargin * min(playingTicks, 40) * 0.35
+        * (shelfCapacity > 0 ? min(1.0, shelfCapacity / max(1.0, estDemandPerTick * 1.5)) : 1.0)
+        * (wonStores == 0 && remainingRounds <= 4
+            ? (1.0 + 0.4 * (5.0 - remainingRounds))
+            : (remainingRounds <= remainingSlots + 2
+                ? (1.0 + 0.2 * (remainingSlots + 3.0 - remainingRounds))
+                : (wonStores == 0 && storePercentile < 0.5 ? (0.4 + 0.6 * storePercentile) : 1.0)))
+      ) / max(1.0, remainingSlots * 0.75)
+    )
+
+  # Same variables plus maxValuation (output of bid_value_expr). Return 0 to hold/pass.
+  bid_amount_expr: |
+    currentHighBid >= maxValuation ? 0 :
+    snipeWindowMs > 0 && msRemaining > snipeWindowMs && currentHighBid > 0 ? 0 :
+    min(maxValuation, max(minBid, currentHighBid + max(1, floor((maxValuation - currentHighBid) * 0.15))))
+
+contracts:
+  # Fraction of available cash held back as working capital reserve during contract sizing
+  # (also used as baseline candidate when fine-tuned by the Random Forest model).
+  working_capital_reserve_fraction: 0.10
+  # Fraction p of game ticks spent in long-term rating/compounding mode (0.70 = 70% long-term, 30% burst).
+  long_term_tick_fraction: 0.70
+  # Shelf safety buffer as a fraction of one tick's expected sales (capped at 25% of shelf capacity).
+  safety_buffer_fraction: 0.30
+  # Pass-2 queue-jumping premium above listed supplier price when all open suppliers are exhausted.
+  queue_premium: 2
+  # Pass-2 queue-jumping premium during burst ticks (final (1-p)% of game).
+  burst_queue_premium: 4
+  # Early-game contract duration cap while cash is still ramping up (prevents partial-supplier cash lockup).
+  early_duration_cap: 8
+  # Burst-phase contract duration cap for faster cash conversion.
+  burst_duration_cap: 10
+  # Cancel QUEUED contracts stuck for >= cancel_stuck_ticks (or expiring next tick) to recover 80% refund.
+  cancel_stuck_ticks: 3
+  # Skip tiny top-up contracts when needed qty is below this fraction of target sales and t+2 is already covered.
+  anti_spam_coverage_ratio: 0.15
+  # Variables:
+  #   tick, playingTicks, ticksLeft, maxDuration, balance,
+  #   shelfCapacity, usedShelf, freeShelf, rating, price,
+  #   estDemandPerTick, lastTickSold, currentStock,
+  #   activeIncomingNext, activeIncomingNext2, queuedIncoming,
+  #   projectedSupplyNext2, projectedShelfAfter1,
+  #   avgWholesaleCost, minWholesaleCost, reservationPrice,
+  #   supplierPrice, supplierCapacity, supplierUsed, supplierFree,
+  #   supplierUtilization, supplierQueuedQty, stockoutStreak, cancelPenaltyPercent,
+  #   workingCapitalReserve, workingCapitalReserveFrac
+  target_qty_expr: |
+    ticksLeft <= 1 ? 0 :
+    floor(clamp(
+      max(estDemandPerTick, lastTickSold) * 1.05 - projectedSupplyNext2 - max(0, projectedShelfAfter1 - estDemandPerTick),
+      0,
+      min(supplierFree, max(0, shelfCapacity - projectedShelfAfter1 - projectedSupplyNext2))
+    ))
+
+  offer_price_expr: |
+    supplierUtilization >= 1.0
+      ? min(max(supplierPrice + 1, price - 3), supplierPrice + max(6, floor(supplierPrice * (stockoutStreak > 0 ? 0.50 : 0.30))))
+      : (supplierUtilization > 0.85 || stockoutStreak > 0
+          ? min(reservationPrice - 2, supplierPrice + max(1, floor(supplierPrice * 0.12)))
+          : (supplierUtilization > 0.65 ? supplierPrice + 1 : supplierPrice))
+
+  duration_expr: |
+    clamp(ticksLeft - 1, 2, maxDuration)
+
+pricing:
+  # Minimum integer price change required before calling PUT /stores/{id}/pricing.
+  min_price_delta: 1
+  # Extra margin harvested above p* during burst ticks (final (1-p)% of game).
+  burst_price_premium: 3.0
+
+  # Variables:
+  #   tick, playingTicks, ticksLeft, storeId, rating, ratingDelta,
+  #   shelfCapacity, usedShelf, incomingNextTick, currentPrice,
+  #   avgWholesaleCost, minWholesaleCost, marginalCost, reservationPrice,
+  #   profitOptPrice, clearingPrice, zoneCount, totalZonePop,
+  #   estCustomers, estMaxDemand, estWillingDemand, estCompetitors,
+  #   competitorAvgPrice, competitorMinPrice, lastTickSold, lastTickRevenue,
+  #   stockoutOccurred, demandElasticityK, demandPerCustomer, fulfillmentTarget
+  initial_price_expr: |
+    max(minWholesaleCost + 1, round((reservationPrice + minWholesaleCost) / 2.0))
+
+  price_expr: |
+    ticksLeft <= 1
+      ? max(minWholesaleCost + 1, round(usedShelf > 0 && clearingPrice > minWholesaleCost ? max(clearingPrice, profitOptPrice * 0.9) : profitOptPrice))
+      : clamp(
+          usedShelf <= 0
+            ? (rating < 3.5 && competitorAvgPrice > marginalCost + 3 ? min(profitOptPrice, competitorAvgPrice - 1) : profitOptPrice)
+            : (clearingPrice > profitOptPrice
+                ? (rating < 3.5 ? min(clearingPrice, profitOptPrice + 2) : min(clearingPrice, profitOptPrice + 6))
+                : (competitorAvgPrice > 0 && estCompetitors >= 2
+                    ? (profitOptPrice * 0.70 + competitorAvgPrice * 0.30)
+                    : profitOptPrice - (stockoutOccurred ? 0 : (rating < 3.5 ? 1 : 0)))),
+          max(minWholesaleCost + 1, marginalCost + 1),
+          max(minWholesaleCost + 2, reservationPrice - 1)
+        )
