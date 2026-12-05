@@ -99,6 +99,7 @@ type config struct {
 	LogsDir           string
 	KeysFile          string
 	CompetitionLabel  string
+	Strategies        string
 	Players           int
 	Limit             int
 	StartIndex        int
@@ -229,6 +230,7 @@ func main() {
 	flag.StringVar(&cfg.LogsDir, "logs-dir", filepath.Join("logs", "batch"), "Root output directory for per-round bot logs and results.csv")
 	flag.StringVar(&cfg.KeysFile, "keys-file", filepath.Join("logs", "batch", "extra-teams.json"), "Cache file storing generated API keys for teams 9..N")
 	flag.StringVar(&cfg.CompetitionLabel, "label", "", "Optional competitionLabel recorded on each game (defaults to batch-<timestamp>)")
+	flag.StringVar(&cfg.Strategies, "strategies", "all", "Comma-separated bot strategies assigned round-robin across teams ('all' = balanced,greedy,longterm,shortterm,sniper,monopolist)")
 	flag.IntVar(&cfg.Players, "players", 20, "Number of participating teams per round (auto-creates teams > 8 and manages their API keys)")
 	flag.IntVar(&cfg.Limit, "limit", 0, "Max number of maps to run (0 = all maps in -maps-dir)")
 	flag.IntVar(&cfg.StartIndex, "start", 1, "1-based index of the first map in sorted order to run")
@@ -238,7 +240,7 @@ func main() {
 	flag.Int64Var(&cfg.StartingBalance, "starting-balance", 100000, "Starting cash balance per team")
 	flag.IntVar(&cfg.MaxStoresPerTeam, "max-stores", 2, "auctionMaxStoresPerTeam (0 = server default)")
 	flag.Int64Var(&cfg.BidCooldownMs, "bid-cooldown-ms", 500, "auctionBidCooldownMs (0 = server default)")
-	flag.StringVar(&cfg.AuctionStrategy, "auction-strategy", "ZONE_PARALLEL", "Auction strategy: SEQUENTIAL or ZONE_PARALLEL")
+	flag.StringVar(&cfg.AuctionStrategy, "auction-strategy", "SEQUENTIAL", "Auction strategy: SEQUENTIAL (default) or ZONE_PARALLEL")
 	flag.StringVar(&cfg.BotLogLevel, "bot-log-level", "info", "Log level passed to each bot (debug, info, warn, error)")
 	flag.DurationVar(&cfg.LobbyTimeout, "lobby-timeout", 45*time.Second, "Max time to wait for all bots to join LOBBY")
 	flag.DurationVar(&cfg.RoundTimeout, "round-timeout", 30*time.Minute, "Safety timeout for a single game round")
@@ -344,7 +346,12 @@ func main() {
 	}
 
 	// Provision & resolve all requested teams (auto-creating teams 9..N and caching their API keys).
-	activeRoster, participantIDs, err := ensureRosterProvisioned(ctx, adm, cfg.Players, cfg.KeysFile)
+	strategyList, err := parseStrategyList(cfg.Strategies)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	activeRoster, participantIDs, err := ensureRosterProvisioned(ctx, adm, cfg.Players, cfg.KeysFile, strategyList)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: provision %d teams: %v\n", cfg.Players, err)
 		os.Exit(1)
@@ -371,8 +378,9 @@ func main() {
 		agg[slot.Name] = &aggregateStats{TeamName: slot.Name, BotKind: slot.BotKind}
 	}
 
-	fmt.Printf("\nStarting sequential batch %q: %d map(s), %d player(s), strategy=%s, tick=%dms, playingTicks=%d, auction=%ds\n",
+	fmt.Printf("\nStarting sequential batch %q: %d map(s), %d player(s), auction=%s, tick=%dms, playingTicks=%d, auctionSec=%ds\n",
 		cfg.CompetitionLabel, len(mapFiles), len(activeRoster), cfg.AuctionStrategy, cfg.TickIntervalMs, cfg.PlayingTicks, cfg.AuctionSeconds)
+	printRosterMix(activeRoster, strategyList)
 	fmt.Printf("Logs & CSV: %s\n\n", runLogDir)
 
 	completed := 0
@@ -398,7 +406,7 @@ func main() {
 		}
 
 		completed++
-		printRoundStandings(res, roundDur)
+		printRoundStandings(res, agg, roundDur)
 
 		for _, tr := range res.Standings {
 			botKind := "bot"
@@ -448,11 +456,14 @@ func main() {
 // ensureRosterProvisioned returns `players` ready-to-run teamSlots with valid API keys.
 // Teams 1..8 use the seeded local keys; teams 9..N are created automatically on the server
 // via POST /admin/teams/named-bulk, cached in keysFile, and verified (auto-resetting keys if stale).
-func ensureRosterProvisioned(ctx context.Context, adm *adminClient, players int, keysFile string) ([]teamSlot, []int64, error) {
+func ensureRosterProvisioned(ctx context.Context, adm *adminClient, players int, keysFile string, strategyList []string) ([]teamSlot, []int64, error) {
 	desired := make([]teamSlot, 0, players)
 	for i := 0; i < players; i++ {
+		strat := strategyList[i%len(strategyList)]
 		if i < len(seededTeams) {
-			desired = append(desired, seededTeams[i])
+			slot := seededTeams[i]
+			slot.BotKind = strat
+			desired = append(desired, slot)
 			continue
 		}
 		extraIdx := i - len(seededTeams)
@@ -465,7 +476,7 @@ func ensureRosterProvisioned(ctx context.Context, adm *adminClient, players int,
 		desired = append(desired, teamSlot{
 			Name:    name,
 			Slug:    slugify(name),
-			BotKind: "bot",
+			BotKind: strat,
 		})
 	}
 
@@ -657,14 +668,12 @@ func runSingleMap(
 	}()
 
 	for _, slot := range roster {
-		bin, ok := botBinaries[slot.BotKind]
-		if !ok {
-			return nil, fmt.Errorf("no binary registered for botKind %q", slot.BotKind)
-		}
+		bin := botBinaries["bot"]
 		logPath := filepath.Join(roundLogs, slot.Slug+".log")
 		args := []string{
 			"--server", cfg.ServerURL,
 			"--api-key", slot.APIKey,
+			"--strategy", slot.BotKind,
 			"--log-level", cfg.BotLogLevel,
 			"--log-file", logPath,
 		}
@@ -1091,20 +1100,64 @@ func envOrDefault(key, def string) string {
 	return def
 }
 
+func parseStrategyList(raw string) ([]string, error) {
+	all := []string{"balanced", "greedy", "longterm", "shortterm", "sniper", "monopolist"}
+	valid := map[string]bool{
+		"balanced": true, "greedy": true, "longterm": true,
+		"shortterm": true, "sniper": true, "monopolist": true,
+	}
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || s == "all" {
+		return all, nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if !valid[p] {
+			return nil, fmt.Errorf("unknown strategy %q in -strategies (valid: all, %s)", p, strings.Join(all, ", "))
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return all, nil
+	}
+	return out, nil
+}
+
 func slugify(name string) string {
 	s := strings.ToLower(strings.TrimSpace(name))
 	return strings.ReplaceAll(s, " ", "-")
 }
 
-func printRoundStandings(res *gameResultsResponse, dur time.Duration) {
+func printRosterMix(roster []teamSlot, strategyList []string) {
+	counts := make(map[string]int, len(strategyList))
+	for _, slot := range roster {
+		counts[slot.BotKind]++
+	}
+	parts := make([]string, 0, len(strategyList))
+	for _, s := range strategyList {
+		parts = append(parts, fmt.Sprintf("%s=%d", s, counts[s]))
+	}
+	fmt.Printf("Bot strategy mix: %s\n", strings.Join(parts, ", "))
+}
+
+func printRoundStandings(res *gameResultsResponse, agg map[string]*aggregateStats, dur time.Duration) {
 	fmt.Printf("  Results (%s, top 8 of %d):\n", dur.Round(time.Second), len(res.Standings))
 	limit := len(res.Standings)
 	if limit > 8 {
 		limit = 8
 	}
 	for _, tr := range res.Standings[:limit] {
-		fmt.Printf("    #%2d %-14s score=%7d  rev=%7d  bal=%7d  stores=%d\n",
-			tr.Rank, tr.TeamName, tr.FinalScore, tr.TotalRevenue, tr.Balance, tr.OwnedStores)
+		kind := "bot"
+		if a, ok := agg[tr.TeamName]; ok {
+			kind = a.BotKind
+		}
+		fmt.Printf("    #%2d %-14s [%-10s] score=%7d  rev=%7d  bal=%7d  stores=%d\n",
+			tr.Rank, tr.TeamName, kind, tr.FinalScore, tr.TotalRevenue, tr.Balance, tr.OwnedStores)
 	}
 	fmt.Println()
 }
@@ -1126,8 +1179,42 @@ func printTournamentSummary(completed, total int, agg map[string]*aggregateStats
 	for i, r := range rows {
 		avgRank := float64(r.RankSum) / float64(r.Games)
 		avgScore := float64(r.TotalScore) / float64(r.Games)
-		fmt.Printf("  %2d. %-14s [%s]  wins=%2d/%d  avgRank=%5.2f  avgScore=%8.0f  zeroStoreGames=%d\n",
+		fmt.Printf("  %2d. %-14s [%-10s]  wins=%2d/%d  avgRank=%5.2f  avgScore=%8.0f  zeroStoreGames=%d\n",
 			i+1, r.TeamName, r.BotKind, r.Wins, r.Games, avgRank, avgScore, r.ZeroStores)
+	}
+
+	// Strategy-level rollup across all teams sharing each BotKind.
+	byStrat := make(map[string]*aggregateStats)
+	for _, r := range rows {
+		s, ok := byStrat[r.BotKind]
+		if !ok {
+			s = &aggregateStats{TeamName: r.BotKind, BotKind: r.BotKind}
+			byStrat[r.BotKind] = s
+		}
+		s.Games += r.Games
+		s.Wins += r.Wins
+		s.RankSum += r.RankSum
+		s.TotalScore += r.TotalScore
+		s.TotalRev += r.TotalRev
+		s.ZeroStores += r.ZeroStores
+	}
+	if len(byStrat) > 1 {
+		sRows := make([]*aggregateStats, 0, len(byStrat))
+		for _, s := range byStrat {
+			sRows = append(sRows, s)
+		}
+		sort.Slice(sRows, func(i, j int) bool {
+			ai := float64(sRows[i].TotalScore) / float64(sRows[i].Games)
+			aj := float64(sRows[j].TotalScore) / float64(sRows[j].Games)
+			return ai > aj
+		})
+		fmt.Println("\n---------------- STRATEGY LEADERBOARD ----------------")
+		for i, s := range sRows {
+			avgRank := float64(s.RankSum) / float64(s.Games)
+			avgScore := float64(s.TotalScore) / float64(s.Games)
+			fmt.Printf("  %d. %-12s  teamGames=%3d  wins=%2d  avgRank=%5.2f  avgScore=%8.0f  zeroStore=%d\n",
+				i+1, s.BotKind, s.Games, s.Wins, avgRank, avgScore, s.ZeroStores)
+		}
 	}
 	fmt.Printf("Full results CSV: %s\n", csvPath)
 }

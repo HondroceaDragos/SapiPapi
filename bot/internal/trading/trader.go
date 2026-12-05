@@ -46,6 +46,23 @@ type Config struct {
 	// QueuePremium is added above listed supplier pricePerUnit when all suppliers are full
 	// and we must outbid listed-price rivals in the activation queue. Defaults to 2.
 	QueuePremium int64
+	// ProactiveQueueBump adds an upfront offeredPrice bump on the cheapest drills even on Pass 1
+	// to win queue priority ahead of listed-price rivals (default 0).
+	ProactiveQueueBump int64
+	// MaxAdaptiveBump caps the learned per-supplier queue premium (default 6).
+	MaxAdaptiveBump int64
+	// PreferredMaxDuration optionally caps contract duration below MaxContractDuration for faster
+	// cash turnover (0 = use server max duration).
+	PreferredMaxDuration int
+	// EarlyDiscountTicks applies EarlyDiscountFraction below p* in contested zones for the first
+	// N ticks to snowball store rating (0 = disabled).
+	EarlyDiscountTicks int
+	// EarlyDiscountFraction discounts p* during EarlyDiscountTicks (e.g., 0.10 = 10% below p*).
+	EarlyDiscountFraction float64
+	// PriceBias adds a fixed integer offset to base retail price p* (e.g., +2 for margin harvest, -1 for volume).
+	PriceBias int64
+	// DisableRatingDefense disables adaptive competitive price discounting to harvest immediate margin.
+	DisableRatingDefense bool
 	// Metrics optionally records per-tick pricing, contracting, and supplier-fetch latencies.
 	Metrics *telemetry.Tracker
 }
@@ -58,6 +75,15 @@ func (c Config) normalized() Config {
 	}
 	if c.QueuePremium <= 0 {
 		c.QueuePremium = defaultQueuePremium
+	}
+	if c.MaxAdaptiveBump <= 0 {
+		c.MaxAdaptiveBump = maxAdaptiveSupplierBump
+	}
+	if c.ProactiveQueueBump < 0 {
+		c.ProactiveQueueBump = 0
+	}
+	if c.EarlyDiscountFraction < 0 || c.EarlyDiscountFraction > 0.35 {
+		c.EarlyDiscountFraction = 0
 	}
 	return c
 }
@@ -249,7 +275,7 @@ func (t *Trader) updateSupplierQueueFeedback(snap world.Snapshot) {
 			// Contract survived at least one queue tick without activating -> supplier is congested at this price.
 			if snap.Tick > submittedTick && !t.seenStalledContract[c.ContractID] {
 				t.seenStalledContract[c.ContractID] = true
-				if t.supplierBump[c.SupplierID] < maxAdaptiveSupplierBump {
+				if t.supplierBump[c.SupplierID] < t.cfg.MaxAdaptiveBump {
 					t.supplierBump[c.SupplierID]++
 				}
 			}
@@ -371,7 +397,7 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 		customers, hasCompetition := liveStoreCustomers(snap, store, t.estimator)
 		maxDemand := customers * params.DemandPerCustomer
 
-		allowRatingDefense := !knownEnd || ticksRemaining > 8
+		allowRatingDefense := !t.cfg.DisableRatingDefense && (!knownEnd || ticksRemaining > 8)
 
 		// Update adaptive competitive price offset from observed rating delta.
 		t.mu.Lock()
@@ -395,10 +421,18 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 			tr.priceOffset = maxOffset
 		}
 		offset := tr.priceOffset
+		if t.cfg.DisableRatingDefense {
+			offset = 0
+		}
 		tr.prevRating = store.Rating
 		tr.hasPrevRating = true
 		tr.prevStock = currentInv
 		t.mu.Unlock()
+
+		earlyDiscount := 0.0
+		if hasCompetition && t.cfg.EarlyDiscountTicks > 0 && int(snap.Tick) < t.cfg.EarlyDiscountTicks && t.cfg.EarlyDiscountFraction > 0 {
+			earlyDiscount = t.cfg.EarlyDiscountFraction
+		}
 
 		targetPrice, reason := computeStorePrice(priceInputs{
 			stockNextTick:      stockNextTick,
@@ -411,6 +445,9 @@ func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned
 			ticksRemaining:     ticksRemaining,
 			hasCompetition:     hasCompetition,
 			competitiveOffset:  offset,
+			earlyDiscountFrac:  earlyDiscount,
+			priceBias:          t.cfg.PriceBias,
+			allowRatingDefense: allowRatingDefense,
 		})
 
 		if t.applyPrice(ctx, store.ID, store.Name, targetPrice, reason) {
@@ -431,6 +468,9 @@ type priceInputs struct {
 	ticksRemaining     int
 	hasCompetition     bool
 	competitiveOffset  float64
+	earlyDiscountFrac  float64
+	priceBias          int64
+	allowRatingDefense bool
 }
 
 func computeStorePrice(in priceInputs) (int64, string) {
@@ -440,13 +480,31 @@ func computeStorePrice(in priceInputs) (int64, string) {
 	}
 
 	pStar := (in.reservationPrice + in.effectiveCost) / 2.0
-	basePrice := pStar
+	basePrice := pStar + float64(in.priceBias)
 	reason := "profit-optimal p*"
+	if in.priceBias > 0 {
+		reason = "margin-harvest biased price"
+	} else if in.priceBias < 0 {
+		reason = "volume-biased price"
+	}
+
+	// Early rating-building phase (used by long-term compounding strategy in contested zones).
+	if in.hasCompetition && in.earlyDiscountFrac > 0 {
+		discounted := pStar * (1.0 - in.earlyDiscountFrac)
+		floor := in.effectiveCost + 2.0
+		if discounted < floor {
+			discounted = floor
+		}
+		if discounted < basePrice {
+			basePrice = discounted
+			reason = "early rating-building competitive discount"
+		}
+	}
 
 	// Defend rating early/mid game when competing in shared zones; harvest pure margin late game
 	// (only if game end is known).
-	if in.hasCompetition && (!in.knownEnd || in.ticksRemaining > 8) && in.competitiveOffset != 0 {
-		adjusted := pStar + in.competitiveOffset
+	if in.hasCompetition && in.allowRatingDefense && in.competitiveOffset != 0 {
+		adjusted := basePrice + in.competitiveOffset
 		floor := math.Max(in.effectiveCost+3.0, 0.78*pStar)
 		if adjusted < floor {
 			adjusted = floor
@@ -698,6 +756,9 @@ func (t *Trader) manageContracts(
 				qty = sup.CapacityPerTick
 			}
 			bump := bumps[sup.ID]
+			if t.cfg.ProactiveQueueBump > bump {
+				bump = t.cfg.ProactiveQueueBump
+			}
 			offeredPrice := sup.PricePerUnit + bump
 			usedDur := t.effectiveContractDuration(params)
 			if knownEnd && usedDur > ticksRemaining {
@@ -818,6 +879,9 @@ func (t *Trader) remainingTicks(params valuation.Params, currentTick int64) (kno
 
 func (t *Trader) effectiveContractDuration(params valuation.Params) int {
 	dur := params.MaxContractDuration()
+	if t.cfg.PreferredMaxDuration >= 2 && t.cfg.PreferredMaxDuration < dur {
+		dur = t.cfg.PreferredMaxDuration
+	}
 	t.mu.Lock()
 	learned := t.learnedMaxDuration
 	t.mu.Unlock()

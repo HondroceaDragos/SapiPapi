@@ -30,6 +30,7 @@ const (
 	defaultRebidStepFraction   = 0.15                    // Step 15% of remaining (maxBid - highBid) headroom when outbid
 	defaultMinRebidFraction    = 0.02                    // Minimum rebid step = 2% of maxBid to prevent +1 server spam
 	defaultSelectivity         = 0.90                    // Weight on future opportunity cost & top-tier rank gate
+	defaultTopSnipeRank        = 2                       // Top-N unclosed outposts eligible for end-of-round +1 maxBid override
 )
 
 var bidTooLowPattern = regexp.MustCompile(`current high bid of (\d+)`)
@@ -63,8 +64,23 @@ type Config struct {
 	// outposts in (0, 1]. Defaults to 0.90. Set to -1 to disable selectivity filtering.
 	Selectivity float64
 	// AvoidDNQ relaxes the bid ceiling from RiskAdjustedProfit up to BreakEvenBid (while still
-	// preserving working capital) if we own 0 stores and <= 2 unclosed stores remain on the map.
+	// preserving working capital) if we own 0 stores and <= storelessRivals+2 unclosed stores remain.
 	AvoidDNQ bool
+	// SnipeMode holds bids until the final SnipeWindowFraction of an auction round's timer
+	// (when EndsAtEpochMs is present) to avoid early bidding wars.
+	SnipeMode bool
+	// SnipeWindowFraction is the final fraction of roundDuration when SnipeMode fires (default 0.35).
+	SnipeWindowFraction float64
+	// BargainWindowFraction is the final fraction of roundDuration when uncontested profitable
+	// outposts (highBid==0) are sniped at minBid (default 0.35).
+	BargainWindowFraction float64
+	// TopSnipeRank enables an end-of-round +1 snipe that overrides normal maxBid caps (while
+	// still preserving working capital and positive profit) for outposts ranked in the top N
+	// unclosed outposts. Defaults to 2; set to -1 to disable.
+	TopSnipeRank int
+	// TopSnipeWindow is how close to round close the top-N +1 snipe triggers.
+	// Defaults to max(900ms, bidCooldown + 350ms), clamped to <= roundDuration/3.
+	TopSnipeWindow time.Duration
 	// OnGameReset is optionally invoked if POST /auction/bid returns 409 GAME_RESET.
 	OnGameReset func(ctx context.Context)
 	// Metrics optionally records bid decision, ranking, and HTTP latencies.
@@ -95,6 +111,17 @@ func (c Config) normalized() Config {
 		c.Selectivity = 0
 	} else if c.Selectivity > 1 {
 		c.Selectivity = 1
+	}
+	if c.SnipeWindowFraction <= 0 || c.SnipeWindowFraction > 0.9 {
+		c.SnipeWindowFraction = 0.35
+	}
+	if c.BargainWindowFraction <= 0 || c.BargainWindowFraction > 0.9 {
+		c.BargainWindowFraction = 0.35
+	}
+	if c.TopSnipeRank == 0 {
+		c.TopSnipeRank = defaultTopSnipeRank
+	} else if c.TopSnipeRank < 0 {
+		c.TopSnipeRank = 0
 	}
 	return c
 }
@@ -354,12 +381,25 @@ func (b *Bidder) reconcileWithSnapshot(snap world.Snapshot, now time.Time) {
 }
 
 func (b *Bidder) roundReadyAtLocked(snap world.Snapshot, round client.AuctionEvent, now time.Time) time.Time {
-	if b.cfg.InitialObserveDelay <= 0 {
-		return now
-	}
 	roundDur := time.Duration(snap.AuctionSettings.RoundDurationSeconds) * time.Second
 	if roundDur <= 0 {
 		roundDur = defaultRoundDuration
+	}
+	// In SnipeMode, hold bids until the final SnipeWindowFraction of the round when endsAt is known.
+	if b.cfg.SnipeMode && round.EndsAtEpochMs > 0 {
+		endsAt := time.UnixMilli(round.EndsAtEpochMs)
+		snipeWin := time.Duration(float64(roundDur) * b.cfg.SnipeWindowFraction)
+		if snipeWin < 1200*time.Millisecond {
+			snipeWin = 1200 * time.Millisecond
+		}
+		snipeAt := endsAt.Add(-snipeWin)
+		if snipeAt.After(now) {
+			return snipeAt
+		}
+		return now
+	}
+	if b.cfg.InitialObserveDelay <= 0 {
+		return now
 	}
 	delay := b.cfg.InitialObserveDelay
 	maxDelay := roundDur / 4
@@ -484,12 +524,27 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 	if roundDur <= 0 {
 		roundDur = defaultRoundDuration
 	}
-	bargainWindow := time.Duration(float64(roundDur) * 0.35)
+	bargainWindow := time.Duration(float64(roundDur) * b.cfg.BargainWindowFraction)
 	if bargainWindow < 1200*time.Millisecond {
 		bargainWindow = 1200 * time.Millisecond
 	}
 	if bargainWindow > roundDur/2 {
 		bargainWindow = roundDur / 2
+	}
+
+	cooldownDur := time.Duration(snap.AuctionSettings.BidCooldownMs) * time.Millisecond
+	if cooldownDur <= 0 {
+		cooldownDur = defaultFallbackCool
+	}
+	topSnipeWindow := b.cfg.TopSnipeWindow
+	if topSnipeWindow <= 0 {
+		topSnipeWindow = cooldownDur + 350*time.Millisecond
+		if topSnipeWindow < 900*time.Millisecond {
+			topSnipeWindow = 900 * time.Millisecond
+		}
+		if maxWin := roundDur / 3; maxWin > 0 && topSnipeWindow > maxWin {
+			topSnipeWindow = maxWin
+		}
 	}
 
 	minBid := snap.AuctionSettings.MinBid
@@ -643,13 +698,52 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 			}
 		}
 
+		// Top-N end-of-round +1 snipe: if this outpost is in the top TopSnipeRank (default top 2)
+		// at the end of the round timer, override normal maxBid caps and bid effectiveHigh + 1
+		// (still requiring working capital and positive RiskAdjustedProfit).
+		inTopSnipe := false
+		if b.cfg.TopSnipeRank > 0 && unclosedRank >= 1 && unclosedRank <= b.cfg.TopSnipeRank &&
+			round.EndsAtEpochMs > 0 && eval.Valuation.RiskAdjustedProfit > 0 {
+			snipeCap := int64(math.Floor(eval.Valuation.RiskAdjustedProfit)) - 1
+			cashCap := adjSnap.Balance - eval.RequiredWorkingCapital
+			if cashCap < snipeCap {
+				snipeCap = cashCap
+			}
+			if snap.AuctionSettings.MaxBid > 0 && snap.AuctionSettings.MaxBid < snipeCap {
+				snipeCap = snap.AuctionSettings.MaxBid
+			}
+			if nextMinBid <= snipeCap && nextMinBid >= minBid {
+				endsAt := time.UnixMilli(round.EndsAtEpochMs)
+				timeLeft := endsAt.Sub(now)
+				if timeLeft > 0 && timeLeft <= topSnipeWindow {
+					inTopSnipe = true
+					maxBid = snipeCap
+					oppCost = 0
+					eval.RecommendedMaxBid = snipeCap
+					eval.Profitable = true
+					eval.Reason = fmt.Sprintf(
+						"top-%d end-of-round +1 snipe (rank %d/%d, overriding maxBid %d -> %d)",
+						b.cfg.TopSnipeRank, unclosedRank, len(unclosedValuations), baseMaxBid, nextMinBid,
+					)
+				} else if !eval.Profitable && timeLeft > topSnipeWindow {
+					waitToSnipe := timeLeft - topSnipeWindow
+					if earliestWait == 0 || waitToSnipe < earliestWait {
+						earliestWait = waitToSnipe
+					}
+				}
+			}
+		}
+
 		if !eval.Profitable {
 			b.logPassOnce(roundID, effectiveHigh, round.StoreName, rank, len(allRanked), oppCost, activeCompetitors, rivalSlotsLeft, rankDur, eval)
 			continue
 		}
 
 		var bidAmount int64
-		if inClosingBargain && effectiveHigh == 0 {
+		if inTopSnipe {
+			// Exact +1 snipe right before round close.
+			bidAmount = nextMinBid
+		} else if inClosingBargain && effectiveHigh == 0 {
 			// Snipe uncontested rounds at minBid instead of bidding up against nobody.
 			bidAmount = minBid
 		} else {

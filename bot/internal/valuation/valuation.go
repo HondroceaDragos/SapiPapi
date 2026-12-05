@@ -24,6 +24,10 @@ type Params struct {
 	WorkingCapitalMultiplier    float64 // Contract-cycle cash cushion reserved per store (default 1.5)
 	FirstDeliveryLagTicks       int     // Ticks lost before first delivery sells (default 2)
 	MinTargetProfit             int64   // Minimum expected net profit to consider a bid profitable (default 1)
+	MultiZoneBonus              float64 // Strategic multiplier for >=2-zone outposts (default 1.0)
+	LowCompetitionBonus         float64 // Strategic multiplier for outposts in 1-2 store zones (default 1.0)
+	CrowdedZonePenalty          float64 // Strategic multiplier for outposts only in >=4-store zones (default 1.0)
+	OwnZoneSynergy              float64 // Strategic multiplier when we already own a peer in this outpost's zone (default 1.0)
 }
 
 // DefaultParams returns server-default economic parameters with disciplined ROI and cash caps.
@@ -39,6 +43,10 @@ func DefaultParams() Params {
 		WorkingCapitalMultiplier:    1.5,
 		FirstDeliveryLagTicks:       2,
 		MinTargetProfit:             1,
+		MultiZoneBonus:              1.0,
+		LowCompetitionBonus:         1.0,
+		CrowdedZonePenalty:          1.0,
+		OwnZoneSynergy:              1.0,
 	}
 }
 
@@ -74,6 +82,18 @@ func (p Params) Normalized() Params {
 	}
 	if p.MinTargetProfit < 0 {
 		p.MinTargetProfit = 0
+	}
+	if p.MultiZoneBonus <= 0 {
+		p.MultiZoneBonus = 1.0
+	}
+	if p.LowCompetitionBonus <= 0 {
+		p.LowCompetitionBonus = 1.0
+	}
+	if p.CrowdedZonePenalty <= 0 {
+		p.CrowdedZonePenalty = 1.0
+	}
+	if p.OwnZoneSynergy <= 0 {
+		p.OwnZoneSynergy = 1.0
 	}
 	return p
 }
@@ -383,7 +403,7 @@ func (e *Estimator) valueOutpostCore(snap world.Snapshot, outpost world.Outpost)
 
 	profitPerTick := willingAtPrice * marginPerUnit
 	grossLifetime := profitPerTick * float64(sellingTicks)
-	riskAdjusted := grossLifetime * e.params.MarginDiscount
+	riskAdjusted := grossLifetime * e.params.MarginDiscount * e.strategicPreferenceMultiplier(snap, outpost)
 
 	// Working capital to prepay one full contract cycle at wholesaleCost before sales revenue arrives.
 	wc := int64(math.Ceil(wholesaleCost * willingAtPrice * float64(duration) * e.params.WorkingCapitalMultiplier))
@@ -643,6 +663,57 @@ func (e *Estimator) computeMaxBid(snap world.Snapshot, val OutpostValuation, bal
 		return 0
 	}
 	return maxBid
+}
+
+func (e *Estimator) strategicPreferenceMultiplier(snap world.Snapshot, outpost world.Outpost) float64 {
+	mult := 1.0
+	if len(outpost.Zones) >= 2 && e.params.MultiZoneBonus != 1.0 {
+		mult *= e.params.MultiZoneBonus
+	}
+	if len(outpost.Zones) == 0 {
+		return mult
+	}
+
+	hasLowCompZone := false
+	allCrowded := true
+	sharesOwnZone := false
+	for _, zName := range outpost.Zones {
+		z, ok := snap.ZonesByName[zName]
+		if !ok {
+			allCrowded = false
+			continue
+		}
+		activeStoresInZone := 0
+		for _, peerName := range z.StoreNames {
+			peer, exists := snap.OutpostsByName[peerName]
+			if !exists {
+				activeStoresInZone++
+				continue
+			}
+			if peer.Owner == snap.TeamName && peerName != outpost.Name && snap.TeamName != "" {
+				sharesOwnZone = true
+			}
+			if peer.Owner != "" || !peer.AuctionClosed {
+				activeStoresInZone++
+			}
+		}
+		if activeStoresInZone > 0 && activeStoresInZone <= 2 {
+			hasLowCompZone = true
+		}
+		if activeStoresInZone < 4 {
+			allCrowded = false
+		}
+	}
+
+	if sharesOwnZone && e.params.OwnZoneSynergy != 1.0 {
+		mult *= e.params.OwnZoneSynergy
+	}
+	if hasLowCompZone && e.params.LowCompetitionBonus != 1.0 {
+		mult *= e.params.LowCompetitionBonus
+	} else if allCrowded && e.params.CrowdedZonePenalty != 1.0 {
+		mult *= e.params.CrowdedZonePenalty
+	}
+	return mult
 }
 
 func hasFullZoneGraph(snap world.Snapshot) bool {

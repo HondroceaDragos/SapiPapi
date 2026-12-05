@@ -787,3 +787,104 @@ func TestClosingBargainSnipesUncontestedWeakOutpostAtMinBid(t *testing.T) {
 		t.Fatalf("expected closing bargain snipe on uncontested Duneshade, but got no bid")
 	}
 }
+
+func TestTop2EndOfRoundSnipeOverridesMaxBidWithPlusOne(t *testing.T) {
+	st := buildTestWorld(100000, 2, 15)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+
+	// Malachite Salt Shop is rank #1/4. Compute its normal disciplined maxBid (~35000).
+	val, ok := est.ValueOutpost(st.Snapshot(), "Malachite Salt Shop")
+	if !ok {
+		t.Fatalf("missing Malachite Salt Shop")
+	}
+	// Rival bids above normal maxBid (35000), while still leaving working capital and positive profit.
+	overMaxBid := val.MaxProfitableBid + 8000
+	if overMaxBid+1 > 100000-val.WorkingCapitalNeeded {
+		t.Fatalf("test setup error: overMaxBid %d leaves insufficient WC %d", overMaxBid, val.WorkingCapitalNeeded)
+	}
+
+	placer := newFakePlacer(nil)
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		TopSnipeRank:        2,
+		TopSnipeWindow:      150 * time.Millisecond,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	// Open with 220ms left (> 150ms snipe window): must pass initially, then wake up and snipe +1!
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        42,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: overMaxBid,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(220 * time.Millisecond).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	b.Notify()
+
+	// Should NOT fire before the snipe window opens (~70ms).
+	select {
+	case early := <-placer.bidCh:
+		t.Fatalf("expected top-2 snipe to wait for closing window, got early bid %+v", early)
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	// Must wake up inside the closing window and bid exact overMaxBid + 1!
+	select {
+	case bid := <-placer.bidCh:
+		if bid.roundID != 42 || bid.amount != overMaxBid+1 {
+			t.Fatalf("expected top-2 +1 snipe at %d, got %+v", overMaxBid+1, bid)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for top-2 end-of-round +1 snipe")
+	}
+}
+
+func TestRank3DoesNotOverrideMaxBidOnEndOfRoundSnipe(t *testing.T) {
+	st := buildLargerMapWorld(true, 8)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+
+	// Duneshade Trade Depot is rank #11/12 (outside top 2).
+	val, _ := est.ValueOutpost(st.Snapshot(), "Duneshade Trade Depot")
+	overMaxBid := val.MaxProfitableBid + 5000
+
+	placer := newFakePlacer(nil)
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		TopSnipeRank:        2,
+		TopSnipeWindow:      500 * time.Millisecond,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        43,
+			StoreName:      "Duneshade Trade Depot",
+			ShelfCapacity:  220,
+			CurrentHighBid: overMaxBid,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(200 * time.Millisecond).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Aloe Refuge"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case bid := <-placer.bidCh:
+		t.Fatalf("expected rank #11 outpost NOT to override maxBid, got %+v", bid)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
