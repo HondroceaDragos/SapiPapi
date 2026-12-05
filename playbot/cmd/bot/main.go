@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"log/slog"
 	"os"
@@ -18,7 +19,7 @@ import (
 	"github.com/hackathon/playbot/internal/strategy"
 )
 
-// Strategy is implemented by both ExprStrategy and NaiveStrategy.
+// Strategy is implemented by ExactStrategy, ExprStrategy, and NaiveStrategy.
 type Strategy interface {
 	OnTick(ctx context.Context)
 }
@@ -26,12 +27,21 @@ type Strategy interface {
 func main() {
 	serverURL := flag.String("server", "http://localhost:8080", "Game server base URL")
 	apiKey := flag.String("api-key", "", "Team API key (required)")
-	stratName := flag.String("strategy", "expr", "Strategy to run: expr or naive")
+	stratName := flag.String("strategy", "exact", "Strategy to run: exact, expr, or naive")
 	configPath := flag.String("config", "", "Path to YAML strategy config (defaults to strategy.yaml if present, else built-in defaults)")
-	expLogPath := flag.String("experience-log", "", "Optional JSONL path to log contract features and outcomes for ML training")
-	mlModelPath := flag.String("ml-model", "", "Optional path to trained Random Forest JSON (defaults to contract_forest.json if present)")
+	priorsPath := flag.String("priors", "", "Optional path to opponent_priors.json (defaults to opponent_priors.json if present)")
+	roundLogPath := flag.String("round-log", "", "Optional JSONL path to record all SSE events for between-round analysis")
+	expLogPath := flag.String("experience-log", "", "Optional JSONL path to log contract features and outcomes (expr strategy)")
+	mlModelPath := flag.String("ml-model", "", "Optional path to trained Random Forest JSON (expr strategy)")
 
-	// Legacy naive strategy flags (kept for --strategy naive benchmarking)
+	// Game parameter overrides (not exposed by GET /game/state).
+	playingTicksFlag := flag.Int64("playing-ticks", 0, "Override game.playing_ticks (0 = use config/default 500)")
+	elasticityFlag := flag.Float64("demand-elasticity-k", 0, "Override game.demand_elasticity_k (0 = use config/default 3.0)")
+	demandPerCustFlag := flag.Float64("demand-per-customer", 0, "Override game.demand_per_customer (0 = use config/default 1.5)")
+	maxDurFracFlag := flag.Float64("max-contract-duration-fraction", 0, "Override game.max_contract_duration_fraction (0 = use config/default 0.1)")
+	cancelPenaltyFlag := flag.Int("cancel-penalty-percent", -1, "Override game.contract_cancel_penalty_percent (-1 = use config/default 20)")
+
+	// Legacy naive strategy flags.
 	bidMult := flag.Float64("bid-multiplier", 0.3, "Naive: fraction of balance to bid (0.0-1.0)")
 	priceMargin := flag.Float64("price-margin", 1.2, "Naive: price markup over supplier cost")
 	contractQty := flag.Int("contract-qty", 10, "Naive: units per tick per supplier contract")
@@ -93,25 +103,58 @@ func main() {
 		}
 	}
 
+	cfgFile := *configPath
+	if cfgFile == "" {
+		if _, statErr := os.Stat("strategy.yaml"); statErr == nil {
+			cfgFile = "strategy.yaml"
+		}
+	}
+	cfgMgr, cfgErr := strategy.LoadConfigManager(cfgFile)
+	if cfgErr != nil {
+		slog.Error("failed to load strategy config", "path", cfgFile, "err", cfgErr)
+		os.Exit(1)
+	}
+	cfg, _ := cfgMgr.Get()
+	if *playingTicksFlag > 0 {
+		cfg.Game.PlayingTicks = *playingTicksFlag
+	}
+	if *elasticityFlag > 0 {
+		cfg.Game.DemandElasticityK = *elasticityFlag
+	}
+	if *demandPerCustFlag > 0 {
+		cfg.Game.DemandPerCustomer = *demandPerCustFlag
+	}
+	if *maxDurFracFlag > 0 {
+		cfg.Game.MaxContractDurationFraction = *maxDurFracFlag
+	}
+	if *cancelPenaltyFlag >= 0 {
+		cfg.Game.ContractCancelPenaltyPercent = *cancelPenaltyFlag
+	}
+
 	var strat Strategy
 	switch *stratName {
-	case "expr":
-		cfgFile := *configPath
-		if cfgFile == "" {
-			if _, statErr := os.Stat("strategy.yaml"); statErr == nil {
-				cfgFile = "strategy.yaml"
+	case "exact":
+		pFile := *priorsPath
+		if pFile == "" {
+			if _, statErr := os.Stat("opponent_priors.json"); statErr == nil {
+				pFile = "opponent_priors.json"
 			}
 		}
-		cfgMgr, cfgErr := strategy.LoadConfigManager(cfgFile)
-		if cfgErr != nil {
-			slog.Error("failed to load expr strategy config", "path", cfgFile, "err", cfgErr)
-			os.Exit(1)
+		priors, pErr := strategy.LoadOpponentPriors(pFile)
+		if pErr != nil && pFile != "" {
+			slog.Warn("failed to load opponent priors, using defaults", "path", pFile, "err", pErr)
+		} else if pFile != "" {
+			slog.Info("loaded opponent priors", "path", pFile, "initQueuePrem", priors.InitialQueuePremium)
 		}
-		if cfgFile != "" {
-			slog.Info("loaded expr strategy config", "path", cfgFile)
-		} else {
-			slog.Info("using built-in default expr strategy config")
-		}
+		slog.Info("using exact strategy",
+			"playingTicks", cfg.Game.PlayingTicks,
+			"elasticityK", cfg.Game.DemandElasticityK,
+			"demandPerCust", cfg.Game.DemandPerCustomer,
+			"maxDurFrac", cfg.Game.MaxContractDurationFraction,
+			"cancelPenaltyPct", cfg.Game.ContractCancelPenaltyPercent,
+		)
+		strat = strategy.NewExact(cfg.Game, cfg.Exact, priors, strategy.LiveClientAdapter{Client: c}, gameState)
+	case "expr":
 		exprStrat := strategy.NewExpr(cfgMgr, c, gameState)
 		if *expLogPath != "" {
 			exprStrat.SetExperienceLog(*expLogPath)
@@ -125,33 +168,61 @@ func main() {
 		}
 		if modelFile != "" {
 			rf, rfErr := ml.LoadRandomForest(modelFile)
-			if rfErr != nil {
-				slog.Error("failed to load ML model", "path", modelFile, "err", rfErr)
-				os.Exit(1)
-			}
-			expectedFeatures := len(ml.ContractFeatures{}.Vector())
-			if len(rf.Trees) == 0 {
-				slog.Warn("ML contract model has no trees — ignoring", "path", modelFile)
-			} else if rf.NumFeatures != 0 && rf.NumFeatures != expectedFeatures {
-				slog.Warn("ML contract model feature count mismatch — ignoring", "path", modelFile, "got", rf.NumFeatures, "want", expectedFeatures)
-			} else {
+			if rfErr == nil && len(rf.Trees) > 0 {
 				exprStrat.SetMLModel(rf)
 				slog.Info("loaded trained ML contract model", "path", modelFile, "trees", len(rf.Trees))
 			}
 		}
 		strat = exprStrat
 	case "naive":
-		cfg := strategy.Config{
+		ncfg := strategy.Config{
 			BidMultiplier: *bidMult,
 			PriceMargin:   *priceMargin,
 			ContractQty:   *contractQty,
 			ContractDur:   *contractDur,
 			MaxContracts:  *maxContracts,
 		}
-		strat = strategy.New(cfg, c, gameState)
+		strat = strategy.New(ncfg, c, gameState)
 	default:
 		slog.Error("unknown strategy", "strategy", *stratName)
 		os.Exit(1)
+	}
+
+	var roundLogFile *os.File
+	var roundLogMu sync.Mutex
+	if *roundLogPath != "" {
+		f, fErr := os.OpenFile(*roundLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if fErr != nil {
+			slog.Warn("failed to open round log file", "path", *roundLogPath, "err", fErr)
+		} else {
+			roundLogFile = f
+			defer roundLogFile.Close()
+		}
+	}
+	logSSEEvent := func(ev client.Event) {
+		if roundLogFile == nil || ev.Connected {
+			return
+		}
+		rec := struct {
+			TsMs      int64                  `json:"tsMs"`
+			Tick      *client.TickEvent      `json:"tick,omitempty"`
+			Auction   *client.AuctionEvent   `json:"auction,omitempty"`
+			Market    *client.MarketEvent    `json:"market,omitempty"`
+			Contracts *client.ContractsEvent `json:"contracts,omitempty"`
+			ZoneStats *client.ZoneStatsEvent `json:"zoneStats,omitempty"`
+		}{
+			TsMs:      time.Now().UnixMilli(),
+			Tick:      ev.Tick,
+			Auction:   ev.Auction,
+			Market:    ev.Market,
+			Contracts: ev.Contracts,
+			ZoneStats: ev.ZoneStats,
+		}
+		if b, err := json.Marshal(rec); err == nil {
+			roundLogMu.Lock()
+			_, _ = roundLogFile.Write(append(b, '\n'))
+			roundLogMu.Unlock()
+		}
 	}
 
 	events := c.StreamEvents(ctx)
@@ -167,10 +238,7 @@ func main() {
 	var finishOnce sync.Once
 	markFinished := func() { finishOnce.Do(func() { close(finished) }) }
 
-	// SSE dispatch goroutine: apply events, resync on reconnect, and signal strategy.
-	// During PLAYING, the server broadcasts tick -> zone-stats -> market -> contracts
-	// per tick; waiting briefly for contracts (with a 50ms fallback) ensures OnTick
-	// always sees the complete, consistent tick state.
+	// SSE dispatch goroutine: apply events, resync on reconnect, prefetch suppliers on tick.
 	go func() {
 		var pendingTickTimer *time.Timer
 		var lastSSEPhase string
@@ -190,25 +258,26 @@ func main() {
 				if sups, supErr := c.GetSuppliers(ctx); supErr == nil {
 					gameState.ApplySuppliers(sups)
 				}
-				if info, meErr := c.GetMe(ctx); meErr == nil {
-					gameState.ApplyTeamInfo(info)
-				}
 				triggerStrategy()
 				continue
 			}
 
+			logSSEEvent(ev)
 			gameState.Apply(ev)
+
 			if ev.Auction != nil && lastSSEPhase != "AUCTION" {
 				lastSSEPhase = "AUCTION"
-				if info, meErr := c.GetMe(ctx); meErr == nil {
-					gameState.ApplyTeamInfo(info)
-				}
 				if gs, gsErr := c.GetGameState(ctx); gsErr == nil {
 					gameState.ApplyGameState(gs)
+					// Starting balance is exposed in AuctionSettings without touching @GameMutation GET /teams/me.
+					if gs.AuctionSettings != nil && gs.AuctionSettings.StartingBalance > 0 && gameState.Snapshot().Balance == 0 {
+						gameState.ApplyTeamInfo(&client.TeamInfo{TeamName: me.TeamName, Balance: gs.AuctionSettings.StartingBalance})
+					}
 				}
 			} else if ev.Tick != nil {
 				lastSSEPhase = ev.Tick.Phase
 			}
+
 			switch {
 			case ev.Tick != nil && ev.Tick.Phase == "FINISHED":
 				stopPendingTimer()
@@ -216,7 +285,7 @@ func main() {
 				markFinished()
 			case ev.Tick != nil && ev.Tick.Phase == "PLAYING":
 				stopPendingTimer()
-				pendingTickTimer = time.AfterFunc(50*time.Millisecond, triggerStrategy)
+				pendingTickTimer = time.AfterFunc(45*time.Millisecond, triggerStrategy)
 			case ev.Contracts != nil:
 				stopPendingTimer()
 				triggerStrategy()
@@ -227,12 +296,9 @@ func main() {
 		stopPendingTimer()
 	}()
 
-	// Fast auction snipe timer + phase watchdog:
-	// - During AUCTION with open rounds, wake strategy every 150ms so snipe windows
-	//   are checked even when no auction SSE delta arrives.
-	// - Periodically poll /game/state as a belt-and-suspenders FINISHED detector.
+	// Fast sequential auction snipe timer (100ms) + phase watchdog.
 	go func() {
-		auctionTicker := time.NewTicker(150 * time.Millisecond)
+		auctionTicker := time.NewTicker(100 * time.Millisecond)
 		watchdogTicker := time.NewTicker(5 * time.Second)
 		defer auctionTicker.Stop()
 		defer watchdogTicker.Stop()
@@ -244,7 +310,7 @@ func main() {
 				return
 			case <-auctionTicker.C:
 				snap := gameState.Snapshot()
-				if snap.Phase == "AUCTION" && snap.ActiveAuction != nil {
+				if snap.Phase == "AUCTION" && snap.ActiveAuction() != nil {
 					triggerStrategy()
 				}
 			case <-watchdogTicker.C:
@@ -260,7 +326,7 @@ func main() {
 		}
 	}()
 
-	// Strategy goroutine.
+	// Strategy goroutine with panic guard.
 	go func() {
 		for {
 			select {
@@ -269,7 +335,14 @@ func main() {
 			case <-finished:
 				return
 			case <-tickCh:
-				strat.OnTick(ctx)
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							slog.Error("panic recovered in strategy loop", "panic", r)
+						}
+					}()
+					strat.OnTick(ctx)
+				}()
 			}
 		}
 	}()
@@ -278,7 +351,6 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	select {
 	case <-finished:
-		// Give strategy one moment to log final position if needed.
 		time.Sleep(100 * time.Millisecond)
 		slog.Info("game finished — disconnecting")
 	case <-sigCh:

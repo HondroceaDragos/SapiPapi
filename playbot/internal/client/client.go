@@ -12,16 +12,20 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 // Client sends REST requests to the game server on behalf of one team.
 type Client struct {
-	baseURL  string
-	apiKey   string
-	restHTTP *http.Client
-	sseHTTP  *http.Client
-	limiter  *RateLimiter
+	baseURL       string
+	apiKey        string
+	restHTTP      *http.Client
+	sseHTTP       *http.Client
+	limiter       *RateLimiter
+	clockOffsetMs atomic.Int64 // serverEpochMs - localEpochMs
+	rttMs         atomic.Int64 // smoothed RTT in milliseconds
+	hasClockSync  atomic.Bool
 }
 
 // New creates a Client for the given server URL and team API key.
@@ -53,6 +57,47 @@ func New(baseURL, apiKey string) *Client {
 // Limiter returns the client's rate limiter.
 func (c *Client) Limiter() *RateLimiter {
 	return c.limiter
+}
+
+// ClockOffsetMs returns the estimated (serverEpochMs - localEpochMs) offset.
+func (c *Client) ClockOffsetMs() int64 {
+	return c.clockOffsetMs.Load()
+}
+
+// ServerNowMs returns the current estimated server epoch time in milliseconds.
+func (c *Client) ServerNowMs() int64 {
+	return time.Now().UnixMilli() + c.clockOffsetMs.Load()
+}
+
+// RTTMs returns the smoothed HTTP round-trip time in milliseconds (default 25ms).
+func (c *Client) RTTMs() int64 {
+	v := c.rttMs.Load()
+	if v <= 0 {
+		return 25
+	}
+	return v
+}
+
+// ObserveRoundOpen refines clock offset when a new sequential auction round opens.
+// EndsAtEpochMs == serverOpenMs + roundDurationSec*1000.
+func (c *Client) ObserveRoundOpen(endsAtEpochMs int64, roundDurationSec int) {
+	if endsAtEpochMs <= 0 || roundDurationSec <= 0 {
+		return
+	}
+	estServerNow := endsAtEpochMs - int64(roundDurationSec)*1000
+	localNow := time.Now().UnixMilli()
+	offset := estServerNow - localNow
+	// Only accept plausible offsets (within 30 seconds) or when first syncing.
+	if !c.hasClockSync.Load() {
+		c.clockOffsetMs.Store(offset)
+		c.hasClockSync.Store(true)
+		return
+	}
+	prev := c.clockOffsetMs.Load()
+	// Smooth gently so a late SSE arrival doesn't drag clock offset backward.
+	if offset > prev-500 && offset < prev+500 {
+		c.clockOffsetMs.Store((prev*3 + offset) / 4)
+	}
 }
 
 // GetSuppliers fetches the full supplier list from GET /suppliers.
@@ -180,9 +225,28 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 			req.Header.Set("Content-Type", "application/json")
 		}
 
+		t0 := time.Now()
 		resp, err := c.restHTTP.Do(req)
 		if err != nil {
 			return err
+		}
+		rtt := time.Since(t0).Milliseconds()
+		if rtt >= 0 {
+			prev := c.rttMs.Load()
+			if prev <= 0 {
+				c.rttMs.Store(rtt)
+			} else {
+				c.rttMs.Store((prev*3 + rtt) / 4)
+			}
+		}
+		if dateStr := resp.Header.Get("Date"); dateStr != "" {
+			if serverTime, parseErr := http.ParseTime(dateStr); parseErr == nil {
+				// Date header has 1s granularity (+500ms midpoint estimate).
+				estOffset := serverTime.UnixMilli() + 500 - time.Now().UnixMilli()
+				if !c.hasClockSync.Load() {
+					c.clockOffsetMs.Store(estOffset)
+				}
+			}
 		}
 
 		if resp.StatusCode >= 400 {

@@ -1,0 +1,544 @@
+package strategy
+
+import (
+	"context"
+	"log/slog"
+	"math"
+	"sort"
+	"strconv"
+
+	"github.com/hackathon/playbot/internal/client"
+	"github.com/hackathon/playbot/internal/game"
+)
+
+// handleContracts implements A3 + M1 + ML2:
+// - Step A: Protective & Arbitrage Cancellations BEFORE ordering replacements:
+//   - Rescue 80% refund on QUEUED contracts expiring next tick (endTick <= tick+1)
+//   - Cancel stuck QUEUED contracts (>= StuckCancelTicks) & bump ML2 supplier clearing price
+//   - Theorem 2 (t_end - 1) Refund-Clock Arbitrage on ACTIVE contracts
+//   - Final-tick (L == 1) overflow / marginal-value cancellation guard
+//
+// - Step B: Cutoff at L <= 1 (never submit when 0 deliveries possible) & endgame stop-buying
+// - Step C: Global Multi-Store Min-Cost Allocation (M1) with P_act-weighted pipeline,
+//   Newsvendor safety buffer (A4), Endgame Duration d* = min(dMax, L+1), and Theorem 3
+//   bin-packing split on partially free / congested drills.
+func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot) {
+	if s.contractLimitHit || len(snap.MyStores) == 0 || len(snap.Suppliers) == 0 {
+		return
+	}
+
+	gp := s.gameParams()
+	T := gp.PlayingTicks
+	L := T - snap.Tick
+	alpha := float64(gp.ContractCancelPenaltyPercent) / 100.0
+	cMin := float64(minSupplierPrice(snap.Suppliers))
+	avgCost := avgSupplierPrice(snap.Suppliers)
+	pRes := gp.DemandElasticityK * avgCost
+
+	supById := make(map[int64]client.Supplier, len(snap.Suppliers))
+	supFree := make(map[int64]int, len(snap.Suppliers))
+	for _, sup := range snap.Suppliers {
+		supById[sup.Id] = sup
+		supFree[sup.Id] = max(0, sup.CapacityPerTick-sup.UsedCapacity)
+	}
+
+	storeById := make(map[int64]client.StoreState, len(snap.MyStores))
+	for _, ms := range snap.MyStores {
+		storeById[ms.StoreId] = ms
+	}
+
+	// Track live & total contract budgets.
+	liveCount := len(snap.Contracts)
+	totalUsed := liveCount + snap.ExpiredCount + snap.CancelledCount
+	budgetRem := gp.MaxTotalContracts - totalUsed
+
+	// Keep track of cancelled contract IDs this tick so Step C excludes them.
+	cancelledThisTick := make(map[int64]bool)
+	availCash := snap.Balance
+
+	// --- Step A: Arbitrage & Protective Cancellations ---
+	for _, c := range snap.Contracts {
+		if budgetRem < 50 {
+			break
+		}
+		subTick := c.EndTick - int64(c.DurationTicks)
+
+		if c.Status == "QUEUED" {
+			expiringNext := c.EndTick <= snap.Tick+1
+			// Only cancel a non-expiring QUEUED contract if it is stuck AND we can actually
+			// source from a supplier with free capacity (or it's short enough that re-bidding pays off).
+			// Cancelling a long QUEUED contract burns 20% of its ENTIRE duration upfront!
+			age := int(snap.Tick - subTick)
+			stuck := age >= s.params.StuckCancelTicks && (c.DurationTicks <= 10 || s.hasAnyFreeCapacity(snap.Suppliers, supFree, c.QuantityPerTick, c.OfferedPrice+4))
+			if expiringNext || stuck {
+				if err := s.client.CancelContract(ctx, c.ContractId); err == nil {
+					cancelledThisTick[c.ContractId] = true
+					liveCount--
+					refund := ContractRefund(c.OfferedPrice, c.QuantityPerTick, c.DurationTicks, c.StartTick, c.EndTick, snap.Tick, gp.ContractCancelPenaltyPercent)
+					availCash += refund
+					if !expiringNext {
+						s.opp.RecordQueueCancelSignal(c.SupplierId, c.OfferedPrice, s.params.QueueBumpStep)
+					}
+					slog.Debug("exact cancelled QUEUED contract", "id", c.ContractId, "expiringNext", expiringNext, "stuck", stuck, "refund", refund)
+				}
+			}
+		} else if c.Status == "ACTIVE" && c.StartTick != nil && c.EndTick == snap.Tick+1 {
+			// Theorem 2 (t_end - 1) Refund-Clock Arbitrage + Endgame tick T-1 cancel!
+			w := *c.StartTick - subTick
+			if w < 1 {
+				w = 1
+			}
+			// Forfeited refund for keeping final delivery: (1 - alpha) * (w + 1) * offeredPrice * qty.
+			margKeepCost := (1.0 - alpha) * float64(w+1) * float64(c.OfferedPrice) * float64(c.QuantityPerTick)
+
+			// Compute marginal value of this delivery on tick t+1.
+			ms := storeById[c.StoreId]
+			qFit := s.marginalFitUnits(snap.Contracts, cancelledThisTick, ms, c, snap.Tick+1)
+			var margVal float64
+			if L <= 1 {
+				// Final tick: units that sell earn p_next, excess fit units earn cMin.
+				pNext := float64(s.lastPrice[c.StoreId])
+				if pNext <= cMin {
+					pNext = (pRes + cMin) / 2.0
+				}
+				// Approximate incremental units sold on tick T.
+				otherStock := ms.UsedShelfSpace + s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, c.ContractId, snap.Tick+1)
+				if ms.ShelfCapacity > 0 && otherStock > ms.ShelfCapacity {
+					otherStock = ms.ShelfCapacity
+				}
+				predSoldAll := s.predSold[c.StoreId]
+				deltaSold := max(0, predSoldAll-otherStock)
+				if deltaSold > qFit {
+					deltaSold = qFit
+				}
+				margVal = pNext*float64(deltaSold) + cMin*float64(qFit-deltaSold)
+			} else {
+				// Mid-game: value of qFit delivered units is replacement cost of sourcing them.
+				cRepl := s.replacementUnitCost(snap, c.StoreId)
+				margVal = cRepl * float64(qFit)
+			}
+
+			// Cancel when keeping costs strictly more than value, AND either:
+			// - L == 1 (endgame: no need to replace!), OR
+			// - w >= 2 (huge arbitrage: >= 2.4 * offeredPrice!), OR
+			// - supplier has free capacity or we can cheaply replace without risking starvation.
+			canReplace := supFree[c.SupplierId] >= c.QuantityPerTick || s.hasAnyFreeCapacity(snap.Suppliers, supFree, c.QuantityPerTick, c.OfferedPrice)
+			if margKeepCost > margVal && (L <= 1 || w >= 2 || canReplace) {
+				if err := s.client.CancelContract(ctx, c.ContractId); err == nil {
+					cancelledThisTick[c.ContractId] = true
+					liveCount--
+					supFree[c.SupplierId] += c.QuantityPerTick
+					refund := ContractRefund(c.OfferedPrice, c.QuantityPerTick, c.DurationTicks, c.StartTick, c.EndTick, snap.Tick, gp.ContractCancelPenaltyPercent)
+					availCash += refund
+					slog.Debug("exact theorem-2 arbitrage cancel", "id", c.ContractId, "w", w, "keepCost", int64(margKeepCost), "margVal", int64(margVal), "refund", refund)
+				}
+			}
+		} else if c.Status == "ACTIVE" && c.StartTick != nil && L == 1 && c.EndTick > T {
+			// Final-tick overflow guard for contracts surviving past T:
+			// Refund drop on tick T is (1 - alpha) * offeredPrice * qty.
+			ms := storeById[c.StoreId]
+			qFit := s.marginalFitUnits(snap.Contracts, cancelledThisTick, ms, c, snap.Tick+1)
+			pNext := float64(s.lastPrice[c.StoreId])
+			if pNext <= cMin {
+				pNext = (pRes + cMin) / 2.0
+			}
+			otherStock := ms.UsedShelfSpace + s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, c.ContractId, snap.Tick+1)
+			if ms.ShelfCapacity > 0 && otherStock > ms.ShelfCapacity {
+				otherStock = ms.ShelfCapacity
+			}
+			deltaSold := max(0, s.predSold[c.StoreId]-otherStock)
+			if deltaSold > qFit {
+				deltaSold = qFit
+			}
+			margVal := pNext*float64(deltaSold) + cMin*float64(qFit-deltaSold)
+			refundDrop := (1.0 - alpha) * float64(c.OfferedPrice) * float64(c.QuantityPerTick)
+			if margVal < refundDrop {
+				if err := s.client.CancelContract(ctx, c.ContractId); err == nil {
+					cancelledThisTick[c.ContractId] = true
+					liveCount--
+					supFree[c.SupplierId] += c.QuantityPerTick
+					refund := ContractRefund(c.OfferedPrice, c.QuantityPerTick, c.DurationTicks, c.StartTick, c.EndTick, snap.Tick, gp.ContractCancelPenaltyPercent)
+					availCash += refund
+				}
+			}
+		} else if c.Status == "ACTIVE" && c.StartTick != nil && c.EndTick > snap.Tick+1 {
+			// Mid-game active shelf-overflow guard:
+			// If shelf + other active contracts leave fewer than c.QuantityPerTick slots at t+1,
+			// the excess units are 100% destroyed with 0 refund. Cancel if keeping yields less than 80% refund!
+			ms := storeById[c.StoreId]
+			if ms.ShelfCapacity > 0 {
+				qFit := s.marginalFitUnits(snap.Contracts, cancelledThisTick, ms, c, snap.Tick+1)
+				if qFit < c.QuantityPerTick {
+					cRepl := s.replacementUnitCost(snap, c.StoreId)
+					keepValPerTick := cRepl * float64(qFit)
+					refundPerTick := (1.0 - alpha) * float64(c.OfferedPrice) * float64(c.QuantityPerTick)
+					if qFit == 0 || keepValPerTick < refundPerTick {
+						if err := s.client.CancelContract(ctx, c.ContractId); err == nil {
+							cancelledThisTick[c.ContractId] = true
+							liveCount--
+							supFree[c.SupplierId] += c.QuantityPerTick
+							refund := ContractRefund(c.OfferedPrice, c.QuantityPerTick, c.DurationTicks, c.StartTick, c.EndTick, snap.Tick, gp.ContractCancelPenaltyPercent)
+							availCash += refund
+							slog.Debug("exact midgame overflow cancel", "id", c.ContractId, "qFit", qFit, "qty", c.QuantityPerTick, "refund", refund)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// --- Step B: Hard Cutoff at L <= 1 (new contracts cannot deliver before T!) ---
+	if L <= 1 || liveCount >= gp.MaxLiveContracts || totalUsed >= gp.MaxTotalContracts {
+		return
+	}
+
+	// --- Step C: Compute Per-Store Net Order Need at t+2 (Pipeline Base-Stock + A4 Safety Buffer) ---
+	type storeNeed struct {
+		Store       client.StoreState
+		NeedQty     int
+		MaxSafeQty  int
+		OptPrice    float64
+		DemandTick  float64
+	}
+
+	needs := make([]storeNeed, 0, len(snap.MyStores))
+	dMax := s.effectiveMaxDuration(gp)
+
+	for _, ms := range snap.MyStores {
+		zones := buildStoreZoneContexts(snap, ms.StoreId, ms.Rating, gp, s.opp)
+		if len(zones) == 0 {
+			continue
+		}
+		// Estimate steady demand at optimal price.
+		cRepl := s.replacementUnitCost(snap, ms.StoreId)
+		pStar := (pRes + cRepl) / 2.0
+		if pStar >= pRes {
+			continue
+		}
+		var demandAtStar float64
+		for _, z := range zones {
+			demandAtStar += float64(z.DemandPool) * math.Max(0, 1.0-pStar/pRes)
+		}
+		if ms.ShelfCapacity > 0 && demandAtStar > float64(ms.ShelfCapacity) {
+			demandAtStar = float64(ms.ShelfCapacity)
+		}
+		if demandAtStar < 1 {
+			continue
+		}
+
+		// Tick t+1 shelf trajectory:
+		activeAtT1 := s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, -1, snap.Tick+1)
+		stockAtT1 := ms.UsedShelfSpace + activeAtT1
+		if ms.ShelfCapacity > 0 && stockAtT1 > ms.ShelfCapacity {
+			stockAtT1 = ms.ShelfCapacity
+		}
+		soldAtT1 := float64(s.predSold[ms.StoreId])
+		if soldAtT1 <= 0 && stockAtT1 > 0 {
+			soldAtT1 = math.Min(float64(stockAtT1), demandAtStar)
+		}
+		shelfAfterT1 := math.Max(0, float64(stockAtT1)-soldAtT1)
+
+		// Tick t+2 pipeline: ACTIVE deliveries at t+2 + P_act-weighted QUEUED deliveries!
+		activeAtT2 := s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, -1, snap.Tick+2)
+		var weightedQueued float64
+		for _, c := range snap.Contracts {
+			if cancelledThisTick[c.ContractId] || c.StoreId != ms.StoreId || c.Status != "QUEUED" {
+				continue
+			}
+			if c.EndTick >= snap.Tick+2 {
+				sup := supById[c.SupplierId]
+				pAct := s.params.QueuedActWeight
+				if supFree[c.SupplierId] >= c.QuantityPerTick && c.OfferedPrice >= sup.PricePerUnit {
+					pAct = 1.0
+				} else if c.OfferedPrice >= s.opp.ClearingPrice(sup, int64(pRes)) {
+					pAct = 0.85
+				}
+				weightedQueued += pAct * float64(c.QuantityPerTick)
+			}
+		}
+
+		// Align target sales with our actual lookahead pricer's expected sales when stocked.
+		expectedSales := demandAtStar
+		if soldAtT1 > 0 && stockAtT1 >= int(math.Ceil(soldAtT1)) {
+			expectedSales = 0.5*demandAtStar + 0.5*soldAtT1
+		}
+
+		// A4 Newsvendor safety buffer: base fraction + rolling demand std dev.
+		sigma := s.opp.DemandStdDev(ms.StoreId)
+		safetyBuf := s.params.SafetyBufferFrac*expectedSales + 0.5*sigma
+		if ms.ShelfCapacity > 0 {
+			maxBuf := 0.25 * float64(ms.ShelfCapacity)
+			if safetyBuf > maxBuf {
+				safetyBuf = maxBuf
+			}
+		}
+
+		// Target stock entering tick t+2 shopping: expectedSales + safetyBuf.
+		targetAtT2 := expectedSales + safetyBuf
+		if ms.ShelfCapacity > 0 && targetAtT2 > float64(ms.ShelfCapacity) {
+			targetAtT2 = float64(ms.ShelfCapacity)
+		}
+
+		// Endgame stop-buying condition: don't order more than total remaining demand across [t+1..T]!
+		totalRemDemand := float64(L) * expectedSales
+		guaranteedPipeline := float64(ms.UsedShelfSpace)
+		for tau := snap.Tick + 1; tau <= T; tau++ {
+			guaranteedPipeline += float64(s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, -1, tau))
+		}
+		if guaranteedPipeline >= totalRemDemand {
+			continue
+		}
+
+		need := int(math.Ceil(targetAtT2 - shelfAfterT1 - float64(activeAtT2) - weightedQueued))
+		// Also cap by remaining endgame deficit divided by (L-1) delivery ticks.
+		remDeficitPerTick := int(math.Ceil((totalRemDemand - guaranteedPipeline) / math.Max(1.0, float64(L-1))))
+		if need > remDeficitPerTick {
+			need = remDeficitPerTick
+		}
+
+		// Exact shelf-overflow guard including queued pipeline (fixes stacked-queue overflow!).
+		maxSafe := ms.ShelfCapacity - int(math.Floor(shelfAfterT1)) - activeAtT2 - int(math.Ceil(weightedQueued))
+		if ms.ShelfCapacity <= 0 {
+			maxSafe = need
+		}
+		if need > maxSafe {
+			need = maxSafe
+		}
+		if need <= 0 {
+			continue
+		}
+
+		needs = append(needs, storeNeed{
+			Store:      ms,
+			NeedQty:    need,
+			MaxSafeQty: maxSafe,
+			OptPrice:   pStar,
+			DemandTick: demandAtStar,
+		})
+	}
+
+	if len(needs) == 0 {
+		return
+	}
+
+	// --- Step D: Optimal Duration (Endgame Theorem: d* = min(dMax, L+1)) ---
+	optDur := min(dMax, int(L+1))
+	if snap.Tick <= 8 && optDur > s.params.EarlyDurationCap {
+		// Early cash ramp: cap duration slightly so we don't starve cash across multiple stores.
+		optDur = s.params.EarlyDurationCap
+	}
+	if optDur < 2 {
+		optDur = 2
+	}
+
+	// --- Step E: M1 Multi-Store Min-Cost Allocation ---
+	// Build candidate (store, supplier) pairs ranked by marginal profit per prepaid dollar.
+	type allocCand struct {
+		NeedIdx    int
+		Sup        client.Supplier
+		OfferPrice int64
+		HasFree    bool
+		Score      float64 // (pStar - cEff) / (offerPrice * dur)
+	}
+
+	// Pass 1: Suppliers with free capacity (sorted by score DESC).
+	// Pass 2: Congested suppliers via ML2 clearing price (sorted by score DESC).
+	for pass := 0; pass < 2; pass++ {
+		var cands []allocCand
+		for ni, nd := range needs {
+			if nd.NeedQty <= 0 {
+				continue
+			}
+			for _, sup := range snap.Suppliers {
+				free := supFree[sup.Id]
+				if pass == 0 && free <= 0 {
+					continue
+				}
+				if pass == 1 && free > 0 {
+					continue
+				}
+				maxProfitable := int64(math.Floor(nd.OptPrice - 1.0))
+				var offer int64
+				if pass == 0 {
+					offer = sup.PricePerUnit
+					// On Tick 1 or tight drills (<20% free), add +1 if clearing price demands it.
+					if sup.CapacityPerTick > 0 && float64(free)/float64(sup.CapacityPerTick) < 0.20 {
+						offer = s.opp.ClearingPrice(sup, maxProfitable)
+					}
+				} else {
+					offer = s.opp.ClearingPrice(sup, maxProfitable)
+					if offer <= sup.PricePerUnit {
+						offer = sup.PricePerUnit + 1
+					}
+				}
+				if offer < sup.PricePerUnit || offer > maxProfitable {
+					continue
+				}
+				cEff := float64(offer) * float64(optDur) / math.Max(1.0, float64(optDur-1))
+				margin := nd.OptPrice - cEff
+				if margin <= 0.5 {
+					continue
+				}
+				score := margin / (float64(offer) * float64(optDur))
+				cands = append(cands, allocCand{
+					NeedIdx:    ni,
+					Sup:        sup,
+					OfferPrice: offer,
+					HasFree:    pass == 0,
+					Score:      score,
+				})
+			}
+		}
+
+		sort.Slice(cands, func(i, j int) bool {
+			if cands[i].Score != cands[j].Score {
+				return cands[i].Score > cands[j].Score
+			}
+			return cands[i].Sup.Id < cands[j].Sup.Id
+		})
+
+		for _, cand := range cands {
+			nd := &needs[cand.NeedIdx]
+			if nd.NeedQty <= 0 || liveCount >= gp.MaxLiveContracts || totalUsed >= gp.MaxTotalContracts {
+				continue
+			}
+			qty := nd.NeedQty
+			if cand.HasFree {
+				free := supFree[cand.Sup.Id]
+				if free <= 0 {
+					continue
+				}
+				if qty > free {
+					qty = free
+				}
+			} else {
+				if qty > cand.Sup.CapacityPerTick {
+					qty = cand.Sup.CapacityPerTick
+				}
+			}
+
+			// Respect cash constraint (scale down duration or qty if cash-tight).
+			// On speculative Pass 2 (100%-full congested drills), cap duration to <= 8 ticks
+			// so if outbid in the queue we never expose a 50-tick upfront prepayment to 20% cancel loss!
+			dur := optDur
+			if !cand.HasFree && dur > 8 {
+				dur = 8
+			}
+			cost := cand.OfferPrice * int64(qty) * int64(dur)
+			if cost > availCash {
+				// Try shorter duration first (down to 3 ticks), then reduce qty.
+				maxDurAfford := int(availCash / max(int64(1), cand.OfferPrice*int64(qty)))
+				if maxDurAfford >= 3 {
+					dur = maxDurAfford
+				} else {
+					dur = min(optDur, 4)
+					qty = int(availCash / max(int64(1), cand.OfferPrice*int64(dur)))
+				}
+				if qty <= 0 || dur < 2 {
+					continue
+				}
+			}
+
+			// Theorem 3 bin-packing bypass: on congested Pass 2, split large orders into 2 chunks
+			// so a partial capacity release activates at least half our order!
+			chunks := []int{qty}
+			if !cand.HasFree && qty >= s.params.MinSplitQty && liveCount+2 <= gp.MaxLiveContracts && totalUsed+2 <= gp.MaxTotalContracts {
+				h1 := (qty + 1) / 2
+				h2 := qty - h1
+				if h2 > 0 {
+					chunks = []int{h1, h2}
+				}
+			}
+
+			for _, cq := range chunks {
+				submittedDur, ok := s.submitWithMaxDurDiscovery(ctx, client.ContractRequest{
+					SupplierId:      cand.Sup.Id,
+					StoreId:         nd.Store.StoreId,
+					QuantityPerTick: cq,
+					OfferedPrice:    cand.OfferPrice,
+					DurationTicks:   dur,
+				})
+				if !ok {
+					break
+				}
+				nd.NeedQty -= cq
+				if cand.HasFree {
+					supFree[cand.Sup.Id] = max(0, supFree[cand.Sup.Id]-cq)
+				}
+				availCash -= cand.OfferPrice * int64(cq) * int64(submittedDur)
+				liveCount++
+				totalUsed++
+			}
+		}
+	}
+}
+
+func (s *ExactStrategy) submitWithMaxDurDiscovery(ctx context.Context, req client.ContractRequest) (int, bool) {
+	if s.learnedMaxDur > 0 && req.DurationTicks > s.learnedMaxDur {
+		req.DurationTicks = s.learnedMaxDur
+	}
+	if req.DurationTicks < 2 || req.QuantityPerTick <= 0 {
+		return 0, false
+	}
+	err := s.client.SubmitContract(ctx, req)
+	if err == nil {
+		return req.DurationTicks, true
+	}
+	if apiErr, ok := client.AsAPIError(err); ok {
+		if apiErr.Code == "CONTRACT_LIMIT" {
+			s.contractLimitHit = true
+			return 0, false
+		}
+		if m := maxDurRe.FindStringSubmatch(apiErr.Message); len(m) == 2 {
+			if parsed, pErr := strconv.Atoi(m[1]); pErr == nil && parsed >= 2 {
+				s.learnedMaxDur = parsed
+				req.DurationTicks = parsed
+				if retryErr := s.client.SubmitContract(ctx, req); retryErr == nil {
+					return req.DurationTicks, true
+				}
+			}
+		}
+	}
+	slog.Debug("exact submit contract failed", "storeId", req.StoreId, "supplierId", req.SupplierId, "qty", req.QuantityPerTick, "price", req.OfferedPrice, "dur", req.DurationTicks, "err", err)
+	return 0, false
+}
+
+func (s *ExactStrategy) activeDeliveryExcluding(contracts []client.ContractState, cancelled map[int64]bool, storeId, excludeID, targetTick int64) int {
+	total := 0
+	for _, c := range contracts {
+		if c.ContractId == excludeID || cancelled[c.ContractId] {
+			continue
+		}
+		if c.StoreId != storeId || c.Status != "ACTIVE" {
+			continue
+		}
+		if targetTick <= c.EndTick {
+			total += c.QuantityPerTick
+		}
+	}
+	return total
+}
+
+func (s *ExactStrategy) marginalFitUnits(contracts []client.ContractState, cancelled map[int64]bool, ms client.StoreState, c client.ContractState, targetTick int64) int {
+	if ms.ShelfCapacity <= 0 {
+		return c.QuantityPerTick
+	}
+	otherDeliv := s.activeDeliveryExcluding(contracts, cancelled, ms.StoreId, c.ContractId, targetTick)
+	freeSpace := ms.ShelfCapacity - ms.UsedShelfSpace - otherDeliv
+	if freeSpace <= 0 {
+		return 0
+	}
+	if freeSpace < c.QuantityPerTick {
+		return freeSpace
+	}
+	return c.QuantityPerTick
+}
+
+func (s *ExactStrategy) hasAnyFreeCapacity(suppliers []client.Supplier, supFree map[int64]int, needQty int, maxPrice int64) bool {
+	for _, sup := range suppliers {
+		if supFree[sup.Id] >= needQty && sup.PricePerUnit <= maxPrice+2 {
+			return true
+		}
+	}
+	return false
+}

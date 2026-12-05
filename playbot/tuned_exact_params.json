@@ -1,0 +1,16 @@
+{
+  "base_auction_shade": 0.629634403154824,
+  "option_value_weight": 0.5010848104390553,
+  "snipe_step_frac": 0.17322705769059843,
+  "working_cap_ticks": 4.167963479874091,
+  "anti_dnq_window": 3,
+  "rating_shadow_horizon": 83.13038497814853,
+  "rating_shadow_scale": 0.8324794010753074,
+  "safety_buffer_frac": 0.19209659644013627,
+  "queued_act_weight": 0.3216636282268654,
+  "stuck_cancel_ticks": 2,
+  "early_duration_cap": 14,
+  "queue_bump_step": 2,
+  "queue_decay_ticks": 4,
+  "min_split_qty": 40
+}

@@ -19,6 +19,23 @@ game:
   max_live_contracts: 256
   max_total_contracts: 5000
 
+exact:
+  # CEM-tuned dimensionless parameters for ExactStrategy (strictly SEQUENTIAL auctions).
+  base_auction_shade: 0.63
+  option_value_weight: 0.50
+  snipe_step_frac: 0.17
+  working_cap_ticks: 4.17
+  anti_dnq_window: 3
+  rating_shadow_horizon: 83.1
+  rating_shadow_scale: 0.83
+  safety_buffer_frac: 0.19
+  queued_act_weight: 0.32
+  stuck_cancel_ticks: 2
+  early_duration_cap: 14
+  queue_bump_step: 2
+  queue_decay_ticks: 4
+  min_split_qty: 40
+
 auction:
   # Fraction of startingBalance reserved for initial supplier contracts.
   cash_reserve_fraction: 0.25

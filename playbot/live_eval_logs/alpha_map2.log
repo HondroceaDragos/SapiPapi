@@ -1,0 +1,9 @@
+time=2026-12-05T19:17:43.899+02:00 level=INFO msg="starting playbot" server=http://localhost:8080 strategy=exact
+time=2026-12-05T19:17:43.905+02:00 level=INFO msg="loaded suppliers" count=16
+time=2026-12-05T19:17:43.906+02:00 level=INFO msg="team identified" name="Team Alpha" balance=0
+time=2026-12-05T19:17:43.910+02:00 level=INFO msg="using exact strategy" playingTicks=500 elasticityK=3 demandPerCust=1.5 maxDurFrac=0.1 cancelPenaltyPct=20
+time=2026-12-05T19:17:43.928+02:00 level=INFO msg="SSE stream connected"
+time=2026-12-05T19:18:11.817+02:00 level=INFO msg="exact auction bid placed" roundId=1269 store="Saffron-Ochre Caravan Hub" bid=1 resVal=79153 vGross=2620161 deltaF=1045786 msLeft=777 antiDNQ=false
+time=2026-12-05T19:18:28.418+02:00 level=INFO msg="exact auction bid placed" roundId=1273 store="Sunstone Citadel Market" bid=11014 resVal=64784 vGross=1436721 deltaF=1100015 msLeft=756 antiDNQ=false
+time=2026-12-05T19:26:32.943+02:00 level=INFO msg="exact strategy finished" team="Team Alpha" rank=1 totalTeams=8 netWorth=5152436 balance=5135242 revenue=11844470 stores=2
+time=2026-12-05T19:26:33.044+02:00 level=INFO msg="game finished — disconnecting"

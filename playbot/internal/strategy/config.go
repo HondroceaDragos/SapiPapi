@@ -62,9 +62,10 @@ type PricingConfig struct {
 	PriceExpr         string  `yaml:"price_expr"`
 }
 
-// ExprConfig is the top-level YAML configuration for ExprStrategy.
+// ExprConfig is the top-level YAML configuration for playbot strategies.
 type ExprConfig struct {
 	Game      GameParams      `yaml:"game"`
+	Exact     ExactParams     `yaml:"exact"`
 	Auction   AuctionConfig   `yaml:"auction"`
 	Contracts ContractsConfig `yaml:"contracts"`
 	Pricing   PricingConfig   `yaml:"pricing"`
@@ -75,6 +76,7 @@ type AuctionExprEnv struct {
 	Balance           float64 `expr:"balance"`
 	StartingBalance   float64 `expr:"startingBalance"`
 	WonStores         float64 `expr:"wonStores"`
+	PendingBids       float64 `expr:"pendingBids"`
 	MaxStores         float64 `expr:"maxStores"`
 	RemainingSlots    float64 `expr:"remainingSlots"`
 	ShelfCapacity     float64 `expr:"shelfCapacity"`
@@ -99,6 +101,7 @@ type AuctionExprEnv struct {
 	MaxValuation      float64 `expr:"maxValuation"`
 	MsRemaining       float64 `expr:"msRemaining"`
 	Restricted        bool    `expr:"restricted"`
+	OpenRoundsCount   float64 `expr:"openRoundsCount"`
 	TotalStores       float64 `expr:"totalStores"`
 	TotalZones        float64 `expr:"totalZones"`
 	ReserveCash       float64 `expr:"reserveCash"`
@@ -205,6 +208,7 @@ func DefaultExprConfig() ExprConfig {
 			MaxLiveContracts:             256,
 			MaxTotalContracts:            5000,
 		},
+		Exact: DefaultExactParams(),
 		Auction: AuctionConfig{
 			CashReserveFraction:        0.25,
 			WorkingCapitalReserveTicks: 2.0,

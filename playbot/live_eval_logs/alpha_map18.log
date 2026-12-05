@@ -1,0 +1,10 @@
+time=2026-12-05T18:58:05.781+02:00 level=INFO msg="starting playbot" server=http://localhost:8080 strategy=exact
+time=2026-12-05T18:58:05.788+02:00 level=INFO msg="loaded suppliers" count=8
+time=2026-12-05T18:58:05.789+02:00 level=INFO msg="team identified" name="Team Alpha" balance=0
+time=2026-12-05T18:58:05.792+02:00 level=INFO msg="using exact strategy" playingTicks=500 elasticityK=3 demandPerCust=1.5 maxDurFrac=0.1 cancelPenaltyPct=20
+time=2026-12-05T18:58:05.802+02:00 level=INFO msg="SSE stream connected"
+time=2026-12-05T18:58:42.100+02:00 level=INFO msg="exact auction bid placed" roundId=1191 store="P16 Gold Booth" bid=1 resVal=86793 vGross=1811368 deltaF=1734657 msLeft=770 antiDNQ=false
+time=2026-12-05T18:58:50.600+02:00 level=INFO msg="exact auction bid placed" roundId=1193 store="P16 Parched Booth" bid=1 resVal=83481 vGross=2265730 deltaF=1738914 msLeft=710 antiDNQ=false
+time=2026-12-05T18:59:11.799+02:00 level=INFO msg="exact auction bid placed" roundId=1198 store="P16 Sirocco Caravan Hall" bid=1 resVal=71553 vGross=1619392 deltaF=1828227 msLeft=698 antiDNQ=false
+time=2026-12-05T19:05:30.303+02:00 level=INFO msg="exact strategy finished" team="Team Alpha" rank=2 totalTeams=8 netWorth=3327240 balance=3308060 revenue=9328502 stores=2
+time=2026-12-05T19:05:30.403+02:00 level=INFO msg="game finished — disconnecting"

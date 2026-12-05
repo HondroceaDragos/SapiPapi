@@ -37,9 +37,12 @@ type State struct {
 	TotalRevenue    int64
 	LastTickRevenue int64
 
-	AuctionSettings *client.AuctionSettings
-	StoreRevVisible bool
-	SupplierAssoc   bool
+	AuctionSettings    *client.AuctionSettings
+	TeamDisplayNames   map[string]string
+	PublicStoreVisible bool
+	ExposeQueuedDemand bool
+	StoreRevVisible    bool
+	SupplierAssoc      bool
 
 	Suppliers   []client.Supplier
 	WorldStores map[int64]WorldStore
@@ -64,9 +67,10 @@ type State struct {
 // New creates a State pre-populated with the static supplier list and team name.
 func New(teamName string, balance int64, suppliers []client.Supplier) *State {
 	return &State{
-		TeamName:       teamName,
-		Balance:        balance,
-		Suppliers:      append([]client.Supplier{}, suppliers...),
+		TeamName:         teamName,
+		Balance:          balance,
+		TeamDisplayNames: make(map[string]string),
+		Suppliers:        append([]client.Supplier{}, suppliers...),
 		WorldStores:    make(map[int64]WorldStore),
 		StoresByName:   make(map[string]int64),
 		Zones:          make(map[int64]client.ZoneStat),
@@ -91,6 +95,9 @@ func (s *State) ApplyGameState(gs *client.GameStateInfo) {
 	s.Tick = gs.Tick
 	s.MapId = gs.MapId
 	s.AuctionSettings = gs.AuctionSettings
+	if len(gs.TeamDisplayNames) > 0 {
+		s.TeamDisplayNames = maps.Clone(gs.TeamDisplayNames)
+	}
 	s.StoreRevVisible = gs.StoreRevenueVisible || gs.StoreRevenueSummaryVisible
 	s.SupplierAssoc = gs.SupplierAssociationsVisible
 
@@ -100,6 +107,9 @@ func (s *State) ApplyGameState(gs *client.GameStateInfo) {
 		existing.Name = st.Name
 		existing.Rating = st.Rating
 		existing.Owner = st.Owner
+		if st.Pricing != nil && st.Owner != s.TeamName {
+			s.PublicStoreVisible = true
+		}
 		existing.Pricing = append([]client.StorePrice{}, st.Pricing...)
 		existing.Financials = st.Financials
 		s.WorldStores[st.Id] = existing
@@ -111,6 +121,23 @@ func (s *State) ApplyGameState(gs *client.GameStateInfo) {
 		existing.ZoneId = z.Id
 		existing.ZoneName = z.Name
 		existing.Population = z.Population
+		if len(z.StoreIds) > 0 {
+			stores := make([]client.StoreStat, 0, len(z.StoreIds))
+			for _, sid := range z.StoreIds {
+				ws := s.WorldStores[sid]
+				if !slices.Contains(ws.ZoneNames, z.Name) {
+					ws.ZoneNames = append(ws.ZoneNames, z.Name)
+					s.WorldStores[sid] = ws
+				}
+				stores = append(stores, client.StoreStat{
+					StoreId:   sid,
+					StoreName: ws.Name,
+					Rating:    ws.Rating,
+					OwnerTeam: ws.Owner,
+				})
+			}
+			existing.Stores = stores
+		}
 		s.Zones[z.Id] = existing
 		s.ZonesByName[z.Name] = z.Id
 	}
@@ -148,6 +175,12 @@ func (s *State) ApplySuppliers(suppliers []client.Supplier) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Suppliers = append([]client.Supplier{}, suppliers...)
+	for _, sup := range suppliers {
+		if sup.QueuedQuantity != nil {
+			s.ExposeQueuedDemand = true
+			break
+		}
+	}
 }
 
 // ApplyTeamInfo updates Balance from GET /teams/me.
@@ -335,57 +368,91 @@ func (s *State) Snapshot() Snapshot {
 	}
 
 	return Snapshot{
-		Phase:           s.Phase,
-		Tick:            s.Tick,
-		MapId:           s.MapId,
-		Balance:         s.Balance,
-		TotalRevenue:    s.TotalRevenue,
-		LastTickRevenue: s.LastTickRevenue,
-		TeamName:        s.TeamName,
-		WonStores:       s.WonStores,
-		AuctionSettings: auctionSettings,
-		StoreRevVisible: s.StoreRevVisible,
-		SupplierAssoc:   s.SupplierAssoc,
-		MyStores:        append([]client.StoreState{}, s.MyStores...),
-		PrevMyStores:    maps.Clone(s.PrevMyStores),
-		Contracts:       append([]client.ContractState{}, s.Contracts...),
-		ExpiredCount:    len(s.ExpiredIDs),
-		CancelledCount:  len(s.CancelledIDs),
-		Leaderboard:     append([]client.LeaderboardEntry{}, s.Leaderboard...),
-		ActiveAuctions:  auctions,
-		ClosedAuctions:  closed,
-		Suppliers:       append([]client.Supplier{}, s.Suppliers...),
-		WorldStores:     worldStores,
-		StoresByName:    maps.Clone(s.StoresByName),
-		Zones:           zones,
-		ZonesByName:     maps.Clone(s.ZonesByName),
+		Phase:              s.Phase,
+		Tick:               s.Tick,
+		MapId:              s.MapId,
+		Balance:            s.Balance,
+		TotalRevenue:       s.TotalRevenue,
+		LastTickRevenue:    s.LastTickRevenue,
+		TeamName:           s.TeamName,
+		WonStores:          s.WonStores,
+		AuctionSettings:    auctionSettings,
+		TeamDisplayNames:   maps.Clone(s.TeamDisplayNames),
+		PublicStoreVisible: s.PublicStoreVisible,
+		ExposeQueuedDemand: s.ExposeQueuedDemand,
+		StoreRevVisible:    s.StoreRevVisible,
+		SupplierAssoc:      s.SupplierAssoc,
+		MyStores:           append([]client.StoreState{}, s.MyStores...),
+		PrevMyStores:       maps.Clone(s.PrevMyStores),
+		Contracts:          append([]client.ContractState{}, s.Contracts...),
+		ExpiredCount:       len(s.ExpiredIDs),
+		CancelledCount:     len(s.CancelledIDs),
+		Leaderboard:        append([]client.LeaderboardEntry{}, s.Leaderboard...),
+		ActiveAuctions:     auctions,
+		ClosedAuctions:     closed,
+		Suppliers:          append([]client.Supplier{}, s.Suppliers...),
+		WorldStores:        worldStores,
+		StoresByName:       maps.Clone(s.StoresByName),
+		Zones:              zones,
+		ZonesByName:        maps.Clone(s.ZonesByName),
 	}
 }
 
 // Snapshot is an immutable point-in-time copy of the game state.
 type Snapshot struct {
-	Phase           string
-	Tick            int64
-	MapId           *int64
-	Balance         int64
-	TotalRevenue    int64
-	LastTickRevenue int64
-	TeamName        string
-	WonStores       int
-	AuctionSettings *client.AuctionSettings
-	StoreRevVisible bool
-	SupplierAssoc   bool
-	MyStores        []client.StoreState
-	PrevMyStores    map[int64]client.StoreState
-	Contracts       []client.ContractState
-	ExpiredCount    int
-	CancelledCount  int
-	Leaderboard     []client.LeaderboardEntry
-	ActiveAuctions  map[int64]*client.AuctionEvent
-	ClosedAuctions  map[int64]*client.AuctionEvent
-	Suppliers       []client.Supplier
-	WorldStores     map[int64]WorldStore
-	StoresByName    map[string]int64
-	Zones           map[int64]client.ZoneStat
-	ZonesByName     map[string]int64
+	Phase              string
+	Tick               int64
+	MapId              *int64
+	Balance            int64
+	TotalRevenue       int64
+	LastTickRevenue    int64
+	TeamName           string
+	WonStores          int
+	AuctionSettings    *client.AuctionSettings
+	TeamDisplayNames   map[string]string
+	PublicStoreVisible bool
+	ExposeQueuedDemand bool
+	StoreRevVisible    bool
+	SupplierAssoc      bool
+	MyStores           []client.StoreState
+	PrevMyStores       map[int64]client.StoreState
+	Contracts          []client.ContractState
+	ExpiredCount       int
+	CancelledCount     int
+	Leaderboard        []client.LeaderboardEntry
+	ActiveAuctions     map[int64]*client.AuctionEvent
+	ClosedAuctions     map[int64]*client.AuctionEvent
+	Suppliers          []client.Supplier
+	WorldStores        map[int64]WorldStore
+	StoresByName       map[string]int64
+	Zones              map[int64]client.ZoneStat
+	ZonesByName        map[string]int64
+}
+
+// ActiveAuction returns the single currently open sequential auction round, if any.
+func (sn Snapshot) ActiveAuction() *client.AuctionEvent {
+	var best *client.AuctionEvent
+	for _, a := range sn.ActiveAuctions {
+		if a == nil || a.Status == "CLOSED" {
+			continue
+		}
+		if best == nil || a.RoundId < best.RoundId {
+			best = a
+		}
+	}
+	return best
+}
+
+// CompetitorCount returns the number of competing teams (excluding Spectator).
+func (sn Snapshot) CompetitorCount() int {
+	n := 0
+	for name := range sn.TeamDisplayNames {
+		if name != "Spectator" {
+			n++
+		}
+	}
+	if n == 0 {
+		n = len(sn.Leaderboard)
+	}
+	return n
 }

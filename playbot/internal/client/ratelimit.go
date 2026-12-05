@@ -71,6 +71,13 @@ func (r *RateLimiter) SetBidCooldown(ms int64) {
 	r.mu.Unlock()
 }
 
+// BidCooldownMs returns the configured auction bid cooldown in milliseconds.
+func (r *RateLimiter) BidCooldownMs() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bidCooldown.Milliseconds()
+}
+
 // Wait blocks until a request of the given kind is allowed, or ctx is cancelled.
 func (r *RateLimiter) Wait(ctx context.Context, isMutation bool) error {
 	for {
