@@ -230,7 +230,7 @@ func main() {
 	flag.StringVar(&cfg.LogsDir, "logs-dir", filepath.Join("logs", "batch"), "Root output directory for per-round bot logs and results.csv")
 	flag.StringVar(&cfg.KeysFile, "keys-file", filepath.Join("logs", "batch", "extra-teams.json"), "Cache file storing generated API keys for teams 9..N")
 	flag.StringVar(&cfg.CompetitionLabel, "label", "", "Optional competitionLabel recorded on each game (defaults to batch-<timestamp>)")
-	flag.StringVar(&cfg.Strategies, "strategies", "all", "Comma-separated bot strategies assigned round-robin across teams ('all' = balanced,greedy,longterm,shortterm,sniper,monopolist)")
+	flag.StringVar(&cfg.Strategies, "strategies", "all", "Comma-separated bot strategies assigned round-robin across teams ('all' = all 11 strategies)")
 	flag.IntVar(&cfg.Players, "players", 20, "Number of participating teams per round (auto-creates teams > 8 and manages their API keys)")
 	flag.IntVar(&cfg.Limit, "limit", 0, "Max number of maps to run (0 = all maps in -maps-dir)")
 	flag.IntVar(&cfg.StartIndex, "start", 1, "1-based index of the first map in sorted order to run")
@@ -1101,10 +1101,13 @@ func envOrDefault(key, def string) string {
 }
 
 func parseStrategyList(raw string) ([]string, error) {
-	all := []string{"balanced", "greedy", "longterm", "shortterm", "sniper", "monopolist"}
-	valid := map[string]bool{
-		"balanced": true, "greedy": true, "longterm": true,
-		"shortterm": true, "sniper": true, "monopolist": true,
+	all := []string{
+		"balanced", "scalper", "greedy", "bully", "longterm", "whale",
+		"shortterm", "scavenger", "sniper", "supplylord", "monopolist",
+	}
+	valid := make(map[string]bool, len(all))
+	for _, name := range all {
+		valid[name] = true
 	}
 	s := strings.ToLower(strings.TrimSpace(raw))
 	if s == "" || s == "all" {

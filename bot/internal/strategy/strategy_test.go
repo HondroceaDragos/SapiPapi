@@ -10,8 +10,8 @@ import (
 
 func TestAllProfilesResolveAndDiffer(t *testing.T) {
 	names := Names()
-	if len(names) != 6 {
-		t.Fatalf("expected 6 strategy profiles, got %d (%v)", len(names), names)
+	if len(names) != 11 {
+		t.Fatalf("expected 11 strategy profiles, got %d (%v)", len(names), names)
 	}
 	for _, n := range names {
 		p, err := Get(n)
@@ -55,6 +55,28 @@ func TestAllProfilesResolveAndDiffer(t *testing.T) {
 	if mono.Valuation.OwnZoneSynergy <= 1.0 || mono.Valuation.LowCompetitionBonus <= 1.0 || mono.Valuation.CrowdedZonePenalty >= 1.0 {
 		t.Fatalf("expected monopolist strategic multipliers to be active: %+v", mono.Valuation)
 	}
+
+	scalper, _ := Get("scalper")
+	bully, _ := Get("bully")
+	whale, _ := Get("whale")
+	scavenger, _ := Get("scavenger")
+	supply, _ := Get("supplylord")
+
+	if scalper.Valuation.ShelfConstrainedBonus <= 1.0 || scalper.Trading.PriceBias < 3 {
+		t.Fatalf("unexpected scalper config: val=%+v trade=%+v", scalper.Valuation, scalper.Trading)
+	}
+	if bully.Valuation.CrowdedZonePenalty <= 1.0 || bully.Trading.PriceBias >= 0 || bully.Trading.ProactiveQueueBump < 2 {
+		t.Fatalf("unexpected bully config: val=%+v trade=%+v", bully.Valuation, bully.Trading)
+	}
+	if whale.Valuation.MaxBidProfitShare <= greedy.Valuation.MaxBidProfitShare || whale.Bidding.Selectivity < 0.95 {
+		t.Fatalf("unexpected whale config: val=%+v bid=%+v", whale.Valuation, whale.Bidding)
+	}
+	if scavenger.Bidding.TopSnipeRank >= 0 || !scavenger.Bidding.SnipeMode || scavenger.Valuation.MaxBidProfitShare >= sniper.Valuation.MaxBidProfitShare {
+		t.Fatalf("unexpected scavenger config: val=%+v bid=%+v", scavenger.Valuation, scavenger.Bidding)
+	}
+	if supply.Valuation.HighCapacityBonus <= 1.0 || supply.Trading.PreferredMaxDuration != 4 || supply.Trading.SafetyBufferFraction < 0.45 {
+		t.Fatalf("unexpected supplylord config: val=%+v trade=%+v", supply.Valuation, supply.Trading)
+	}
 }
 
 func TestMonopolistCoOwnershipSynergyBoostsValuation(t *testing.T) {
@@ -93,5 +115,58 @@ func TestMonopolistCoOwnershipSynergyBoostsValuation(t *testing.T) {
 	if monoVal.RiskAdjustedProfit <= balVal.RiskAdjustedProfit*1.2 {
 		t.Fatalf("expected monopolist synergy+low-comp bonus to significantly boost Oasis B valuation: mono=%.0f balanced=%.0f",
 			monoVal.RiskAdjustedProfit, balVal.RiskAdjustedProfit)
+	}
+}
+
+func TestScalperAndSupplyLordDivergeOnShelfConstrainedVsHighCapacityStores(t *testing.T) {
+	st := world.New(&client.TeamInfo{TeamName: "Team Alpha", Balance: 100000})
+	st.ApplyGameState(&client.GameState{
+		Phase: client.PhaseAuction,
+		AuctionSettings: client.AuctionSettings{
+			StartingBalance:  100000,
+			MaxStoresPerTeam: 2,
+			MinBid:           1,
+			MaxBid:           1000000,
+		},
+		Zones: []client.ZoneSummary{
+			{ID: 1, Name: "Tight Zone", Population: 1000},
+			{ID: 2, Name: "Open Zone", Population: 400},
+		},
+		Stores: []client.StoreSummary{
+			{ID: 1, Name: "Tight Stall", Rating: 3.0},
+			{ID: 2, Name: "Wide Depot", Rating: 3.0},
+		},
+	})
+	st.ApplyGameMap(&client.GameMapBundle{
+		Data: &client.MapData{
+			Zones: []client.MapZone{
+				{Name: "Tight Zone", Population: 1000},
+				{Name: "Open Zone", Population: 400},
+			},
+			Stores: []client.MapStore{
+				{Name: "Tight Stall", ShelfCapacity: 100, Zones: []string{"Tight Zone"}},
+				{Name: "Wide Depot", ShelfCapacity: 500, Zones: []string{"Open Zone"}},
+			},
+		},
+	})
+	st.ApplySuppliers([]client.Supplier{{ID: 1, Name: "Sup", PricePerUnit: 20, CapacityPerTick: 2000}})
+	snap := st.Snapshot()
+
+	balProf, _ := Get("balanced")
+	scalperProf, _ := Get("scalper")
+	supplyProf, _ := Get("supplylord")
+
+	balTight, _ := valuation.NewEstimator(balProf.Valuation).ValueOutpost(snap, "Tight Stall")
+	scalperTight, _ := valuation.NewEstimator(scalperProf.Valuation).ValueOutpost(snap, "Tight Stall")
+	if !scalperTight.ShelfConstrained || scalperTight.RiskAdjustedProfit <= balTight.RiskAdjustedProfit*1.2 {
+		t.Fatalf("expected scalper to boost shelf-constrained Tight Stall: scalper=%.0f balanced=%.0f",
+			scalperTight.RiskAdjustedProfit, balTight.RiskAdjustedProfit)
+	}
+
+	balWide, _ := valuation.NewEstimator(balProf.Valuation).ValueOutpost(snap, "Wide Depot")
+	supplyWide, _ := valuation.NewEstimator(supplyProf.Valuation).ValueOutpost(snap, "Wide Depot")
+	if supplyWide.ShelfConstrained || supplyWide.RiskAdjustedProfit <= balWide.RiskAdjustedProfit*1.15 {
+		t.Fatalf("expected supplylord to boost unconstrained Wide Depot: supply=%.0f balanced=%.0f",
+			supplyWide.RiskAdjustedProfit, balWide.RiskAdjustedProfit)
 	}
 }

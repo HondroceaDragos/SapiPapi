@@ -25,10 +25,12 @@ type Params struct {
 	MaxWorkingCapitalBalanceFraction float64 // Cap total working-capital reserve as a fraction of StartingBalance (default 0.35)
 	FirstDeliveryLagTicks            int     // Ticks lost before first delivery sells (default 2)
 	MinTargetProfit             int64   // Minimum expected net profit to consider a bid profitable (default 1)
-	MultiZoneBonus              float64 // Strategic multiplier for >=2-zone outposts (default 1.0)
-	LowCompetitionBonus         float64 // Strategic multiplier for outposts in 1-2 store zones (default 1.0)
-	CrowdedZonePenalty          float64 // Strategic multiplier for outposts only in >=4-store zones (default 1.0)
-	OwnZoneSynergy              float64 // Strategic multiplier when we already own a peer in this outpost's zone (default 1.0)
+	MultiZoneBonus                   float64 // Strategic multiplier for >=2-zone outposts (default 1.0)
+	LowCompetitionBonus              float64 // Strategic multiplier for outposts in 1-2 store zones (default 1.0)
+	CrowdedZonePenalty               float64 // Strategic multiplier for outposts only in >=4-store zones (default 1.0)
+	OwnZoneSynergy                   float64 // Strategic multiplier when we already own a peer in this outpost's zone (default 1.0)
+	ShelfConstrainedBonus            float64 // Strategic multiplier for shelf-bottleneck scarcity outposts (default 1.0)
+	HighCapacityBonus                float64 // Strategic multiplier for unconstrained high-capacity outposts (default 1.0)
 }
 
 // DefaultParams returns server-default economic parameters with disciplined ROI and cash caps.
@@ -45,10 +47,12 @@ func DefaultParams() Params {
 		MaxWorkingCapitalBalanceFraction: 0.35,
 		FirstDeliveryLagTicks:            2,
 		MinTargetProfit:             1,
-		MultiZoneBonus:              1.0,
-		LowCompetitionBonus:         1.0,
-		CrowdedZonePenalty:          1.0,
-		OwnZoneSynergy:              1.0,
+		MultiZoneBonus:                   1.0,
+		LowCompetitionBonus:              1.0,
+		CrowdedZonePenalty:               1.0,
+		OwnZoneSynergy:                   1.0,
+		ShelfConstrainedBonus:            1.0,
+		HighCapacityBonus:                1.0,
 	}
 }
 
@@ -99,6 +103,12 @@ func (p Params) Normalized() Params {
 	}
 	if p.OwnZoneSynergy <= 0 {
 		p.OwnZoneSynergy = 1.0
+	}
+	if p.ShelfConstrainedBonus <= 0 {
+		p.ShelfConstrainedBonus = 1.0
+	}
+	if p.HighCapacityBonus <= 0 {
+		p.HighCapacityBonus = 1.0
 	}
 	return p
 }
@@ -408,7 +418,7 @@ func (e *Estimator) valueOutpostCore(snap world.Snapshot, outpost world.Outpost)
 
 	profitPerTick := willingAtPrice * marginPerUnit
 	grossLifetime := profitPerTick * float64(sellingTicks)
-	riskAdjusted := grossLifetime * e.params.MarginDiscount * e.strategicPreferenceMultiplier(snap, outpost)
+	riskAdjusted := grossLifetime * e.params.MarginDiscount * e.strategicPreferenceMultiplier(snap, outpost, val.ShelfConstrained)
 
 	// Working capital to prepay one initial contract cycle at wholesaleCost before sales revenue arrives.
 	// When exact playingTicks is unknown, cap the cycle length at the standard 5-tick contract window
@@ -700,8 +710,13 @@ func (e *Estimator) computeMaxBid(snap world.Snapshot, val OutpostValuation, bal
 	return maxBid
 }
 
-func (e *Estimator) strategicPreferenceMultiplier(snap world.Snapshot, outpost world.Outpost) float64 {
+func (e *Estimator) strategicPreferenceMultiplier(snap world.Snapshot, outpost world.Outpost, shelfConstrained bool) float64 {
 	mult := 1.0
+	if shelfConstrained && e.params.ShelfConstrainedBonus != 1.0 {
+		mult *= e.params.ShelfConstrainedBonus
+	} else if !shelfConstrained && outpost.ShelfCapacity > 0 && e.params.HighCapacityBonus != 1.0 {
+		mult *= e.params.HighCapacityBonus
+	}
 	if len(outpost.Zones) >= 2 && e.params.MultiZoneBonus != 1.0 {
 		mult *= e.params.MultiZoneBonus
 	}

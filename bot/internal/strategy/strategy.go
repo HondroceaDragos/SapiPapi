@@ -30,6 +30,11 @@ func Names() []string {
 		"shortterm",
 		"sniper",
 		"monopolist",
+		"scalper",
+		"bully",
+		"whale",
+		"scavenger",
+		"supplylord",
 	}
 }
 
@@ -53,6 +58,16 @@ func Get(name string) (Profile, error) {
 		return sniperProfile(), nil
 	case "monopolist", "niche", "cartel":
 		return monopolistProfile(), nil
+	case "scalper", "luxury", "scarcity":
+		return scalperProfile(), nil
+	case "bully", "predator", "pricewar":
+		return bullyProfile(), nil
+	case "whale", "superstar", "anchor":
+		return whaleProfile(), nil
+	case "scavenger", "contrarian", "value":
+		return scavengerProfile(), nil
+	case "supplylord", "supply", "arbitrage":
+		return supplyLordProfile(), nil
 	default:
 		return Profile{}, fmt.Errorf("unknown strategy %q (valid: %s)", name, strings.Join(Names(), ", "))
 	}
@@ -245,6 +260,181 @@ func monopolistProfile() Profile {
 			QueuePremium:         2,
 			MaxAdaptiveBump:      5,
 			PriceBias:            1,
+		},
+	}
+}
+
+// scalperProfile hunts shelf-constrained scarcity outposts where demand greatly exceeds shelf space,
+// charging steep luxury margins (+3 bias) with lean inventory buffers to maximize profit per unit sold.
+func scalperProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.66
+	v.MaxBidProfitShare = 0.48
+	v.MaxBidBalanceFraction = 0.34
+	v.WorkingCapitalMultiplier = 1.20
+	v.MaxWorkingCapitalBalanceFraction = 0.32
+	v.ShelfConstrainedBonus = 1.25
+	v.MultiZoneBonus = 1.05
+
+	return Profile{
+		Name:        "scalper",
+		Description: "Scarcity & luxury-margin specialist: prioritizes shelf-bottleneck outposts, charges steep +3 margins with lean shelves.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   1400 * time.Millisecond,
+			OpeningBidFraction:    0.16,
+			RebidStepFraction:     0.15,
+			Selectivity:           0.88,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.35,
+			TopSnipeRank:          3,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.18,
+			QueuePremium:         2,
+			MaxAdaptiveBump:      4,
+			PriceBias:            3,
+		},
+	}
+}
+
+// bullyProfile targets busy contested zones, uses large early jump-bids to intimidate conservative
+// rivals, and wages a price war (-2 bias + early rating undercut) backed by aggressive queue-jumping.
+func bullyProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.72
+	v.MaxBidProfitShare = 0.58
+	v.MaxBidBalanceFraction = 0.44
+	v.WorkingCapitalMultiplier = 1.15
+	v.MaxWorkingCapitalBalanceFraction = 0.32
+	v.MultiZoneBonus = 1.15
+	v.CrowdedZonePenalty = 1.15 // >1.0 intentionally seeks crowded contested zones to wage price wars
+
+	return Profile{
+		Name:        "bully",
+		Description: "Contested-zone predator: heavy early jump-bids, aggressive -2 undercutting & early discount war, strong supplier queue-jumping.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   200 * time.Millisecond,
+			OpeningBidFraction:    0.45,
+			RebidStepFraction:     0.35,
+			Selectivity:           0.60,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.35,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction:  0.45,
+			QueuePremium:          4,
+			ProactiveQueueBump:    2,
+			MaxAdaptiveBump:       10,
+			EarlyDiscountTicks:    15,
+			EarlyDiscountFraction: 0.12,
+			PriceBias:             -2,
+		},
+	}
+}
+
+// whaleProfile saves its firepower with extreme selectivity to lock down the #1-#2 crown-jewel
+// multi-zone hub at high bid ceilings, then relies on bargain-hunting for any remaining slot while
+// keeping 35% working capital intact to run its superstar hub at 100% capacity from Tick 0.
+func whaleProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.72
+	v.MaxBidProfitShare = 0.70
+	v.MaxBidBalanceFraction = 0.55
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+	v.MultiZoneBonus = 1.25
+
+	return Profile{
+		Name:        "whale",
+		Description: "Superstar-hub whale: extreme selectivity and high bid ceiling to guarantee #1-#2 anchor outposts, bargain-hunts leftovers.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   600 * time.Millisecond,
+			OpeningBidFraction:    0.30,
+			RebidStepFraction:     0.25,
+			Selectivity:           0.98,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.45,
+			TopSnipeRank:          2,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.38,
+			QueuePremium:         3,
+			ProactiveQueueBump:   1,
+			MaxAdaptiveBump:      7,
+		},
+	}
+}
+
+// scavengerProfile refuses early bidding wars (no top-2 snipe override, strict 32% ROI ceiling,
+// late 25% snipe window) to scoop overlooked mid-tier stores at rock-bottom prices and enter PLAYING
+// with huge cash reserves and zero auction overpayment.
+func scavengerProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.58
+	v.MaxBidProfitShare = 0.32
+	v.MaxBidBalanceFraction = 0.22
+	v.WorkingCapitalMultiplier = 1.20
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+	v.LowCompetitionBonus = 1.12
+
+	return Profile{
+		Name:        "scavenger",
+		Description: "Deep-value contrarian: avoids bidding wars (no maxBid snipe override), scoops late uncontested bargains, enters PLAYING flush with cash.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   1800 * time.Millisecond,
+			OpeningBidFraction:    0.08,
+			RebidStepFraction:     0.20,
+			Selectivity:           0.70,
+			AvoidDNQ:              true,
+			SnipeMode:             true,
+			SnipeWindowFraction:   0.25,
+			BargainWindowFraction: 0.50,
+			TopSnipeRank:          -1, // Never overpay in a top-2 bidding war
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.42,
+			QueuePremium:         3,
+			ProactiveQueueBump:   1,
+			MaxAdaptiveBump:      6,
+		},
+	}
+}
+
+// supplyLordProfile wins PLAYING via supply-chain dominance: targets high-capacity unconstrained
+// stores, uses agile 4-tick contracts, proactively outbids rivals on cheap drills, and maintains
+// deep 50% shelf buffers to stay stocked through supply crunches.
+func supplyLordProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.66
+	v.MaxBidProfitShare = 0.48
+	v.MaxBidBalanceFraction = 0.34
+	v.WorkingCapitalMultiplier = 1.30
+	v.MaxWorkingCapitalBalanceFraction = 0.38
+	v.HighCapacityBonus = 1.18
+
+	return Profile{
+		Name:        "supplylord",
+		Description: "Supply-chain dominator: favors high-capacity unconstrained stores, agile 4-tick contracts, proactive +2 queue priority, deep 50% shelf buffers.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   1200 * time.Millisecond,
+			OpeningBidFraction:    0.18,
+			RebidStepFraction:     0.15,
+			Selectivity:           0.85,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.35,
+			TopSnipeRank:          2,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.50,
+			QueuePremium:         4,
+			ProactiveQueueBump:   2,
+			MaxAdaptiveBump:      9,
+			PreferredMaxDuration: 4,
 		},
 	}
 }
