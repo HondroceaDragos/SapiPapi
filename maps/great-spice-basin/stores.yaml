@@ -1,0 +1,121 @@
+stores:
+  - name: Ember Spire Bazaar
+    shelfCapacity: 460
+  - name: Ashwind Spice Counter
+    shelfCapacity: 450
+  - name: Redflare Provision House
+    shelfCapacity: 440
+  - name: Saffron Caravan Hall
+    shelfCapacity: 380
+  - name: Golden Dune Depot
+    shelfCapacity: 370
+  - name: Ochre Vault Outpost
+    shelfCapacity: 420
+  - name: Sunbaked Market Stall
+    shelfCapacity: 410
+  - name: Cinnabar Salt Exchange
+    shelfCapacity: 340
+  - name: Vermilion Trade Post
+    shelfCapacity: 330
+  - name: Topaz Guild Hall
+    shelfCapacity: 450
+  - name: Gilded Oasis Counter
+    shelfCapacity: 440
+  - name: Ambercrest Supply Depot
+    shelfCapacity: 430
+  - name: Quartz Well Market
+    shelfCapacity: 310
+  - name: Crystal Sand Outfitter
+    shelfCapacity: 310
+  - name: Obsidian Gate Depot
+    shelfCapacity: 270
+  - name: Blackglass Waystation
+    shelfCapacity: 270
+  - name: Duneveil Caravan Post
+    shelfCapacity: 330
+  - name: Shadowsand Dry Goods
+    shelfCapacity: 320
+  - name: Redrock Merchant House
+    shelfCapacity: 440
+  - name: Ironstone Spice Market
+    shelfCapacity: 430
+  - name: Saltwind Night Bazaar
+    shelfCapacity: 390
+  - name: Whitecrust Provisioner
+    shelfCapacity: 380
+  - name: Sunstone Citadel Market
+    shelfCapacity: 470
+  - name: Solstice Spice Vault
+    shelfCapacity: 460
+  - name: Radiant Caravan Exchange
+    shelfCapacity: 460
+  - name: Cinderwell Supply House
+    shelfCapacity: 360
+  - name: Smokestone Dry Goods
+    shelfCapacity: 350
+  - name: Copperhead Trade Post
+    shelfCapacity: 320
+  - name: Bronze Dune Exchange
+    shelfCapacity: 310
+  - name: Sirocco Wind Market
+    shelfCapacity: 290
+  - name: Hotwind Caravan Stall
+    shelfCapacity: 290
+  - name: Mirage Oasis Depot
+    shelfCapacity: 240
+  - name: Fata Morgana Provisions
+    shelfCapacity: 240
+  - name: Shimmertide Supply Post
+    shelfCapacity: 240
+  - name: Tamarisk Shade Market
+    shelfCapacity: 300
+  - name: Cedarbark Dry Goods
+    shelfCapacity: 300
+  - name: Glassdune Outfitter
+    shelfCapacity: 260
+  - name: Silica Ridge Counter
+    shelfCapacity: 260
+  - name: Vitrified Sand Bazaar
+    shelfCapacity: 260
+  - name: Jackal Den Waystation
+    shelfCapacity: 220
+  - name: Coyote Pass Provisions
+    shelfCapacity: 220
+  - name: Brimstone Salt Shop
+    shelfCapacity: 280
+  - name: Sulfur Mesa Outpost
+    shelfCapacity: 280
+  - name: Starfall Basin Market
+    shelfCapacity: 270
+  - name: Nightsky Caravan Post
+    shelfCapacity: 260
+  - name: Ember-Saffron Crossroad
+    shelfCapacity: 460
+  - name: Saffron-Ochre Caravan Hub
+    shelfCapacity: 420
+  - name: Topaz-Quartz Junction
+    shelfCapacity: 450
+  - name: Quartz-Obsidian Outpost
+    shelfCapacity: 310
+  - name: Duneveil-Redrock Gate
+    shelfCapacity: 440
+  - name: Redrock-Saltwind Crossing
+    shelfCapacity: 440
+  - name: Duneveil-Mirage Waystation
+    shelfCapacity: 330
+  - name: Redrock-Tamarisk Pass
+    shelfCapacity: 440
+  - name: Tamarisk-Glassdune Bridge
+    shelfCapacity: 300
+  - name: Sunstone-Jackal Terrace
+    shelfCapacity: 470
+  - name: Topaz-Cinder Border Post
+    shelfCapacity: 450
+  - name: Obsidian-Sirocco Ridge Post
+    shelfCapacity: 290
+  - name: Sirocco-Starfall Exchange
+    shelfCapacity: 290
+  - name: Grand Meridian Spice Hub
+    shelfCapacity: 500
+  - name: Eastern Tri-Basin Bazaar
+    shelfCapacity: 420

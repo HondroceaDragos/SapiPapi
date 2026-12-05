@@ -15,6 +15,8 @@ import (
 func main() {
 	dataPath := flag.String("data", "training_data.jsonl", "Input JSONL dataset path")
 	outPath := flag.String("out", "contract_forest.json", "Output trained Random Forest JSON path")
+	optOutPath := flag.String("opt-out", "optimized_params.json", "Output recursive-descent optimized parameters JSON path")
+	optDepth := flag.Int("opt-depth", 8, "Maximum recursion depth for coordinate descent parameter optimization")
 	numTrees := flag.Int("trees", 25, "Number of trees in the Random Forest")
 	maxDepth := flag.Int("depth", 6, "Maximum tree depth")
 	minLeaf := flag.Int("min-leaf", 3, "Minimum samples per leaf")
@@ -91,6 +93,26 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("Saved trained Random Forest (%d trees) to %s\n", len(fullRF.Trees), *outPath)
+
+	// Run recursive coordinate descent over strategy parameters using the RF baseline.
+	baseParams := ml.DefaultTunableParams()
+	optParams, optScore := ml.OptimizeParamsRecursive(fullRF, records, baseParams, *optDepth)
+	fmt.Printf("\nRecursive descent optimization (score=%.2f):\n", optScore)
+	fmt.Printf("  long_term_tick_fraction:          %.2f (burst=%.0f%%)\n", optParams.LongTermTickFraction, (1.0-optParams.LongTermTickFraction)*100)
+	fmt.Printf("  working_capital_reserve_fraction: %.2f\n", optParams.WorkingCapitalReserveFraction)
+	fmt.Printf("  safety_buffer_fraction:           %.2f\n", optParams.SafetyBufferFraction)
+	fmt.Printf("  queue_premium:                    %.0f\n", math.Round(optParams.QueuePremium))
+	fmt.Printf("  burst_queue_premium:              %.0f\n", math.Round(optParams.BurstQueuePremium))
+	fmt.Printf("  burst_price_premium:              %.1f\n", optParams.BurstPricePremium)
+	fmt.Printf("  early_duration_cap:               %.0f\n", math.Round(optParams.EarlyDurationCap))
+	fmt.Printf("  burst_duration_cap:               %.0f\n", math.Round(optParams.BurstDurationCap))
+	if *optOutPath != "" {
+		if err := optParams.Save(*optOutPath); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to save %q: %v\n", *optOutPath, err)
+			os.Exit(1)
+		}
+		fmt.Printf("Saved optimized parameters to %s\n", *optOutPath)
+	}
 }
 
 func rmse(rf *ml.RandomForest, samples []ml.TrainingSample) float64 {

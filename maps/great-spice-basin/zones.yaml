@@ -1,0 +1,138 @@
+zones:
+  - name: Ember Plateau
+    population: 460
+    stores:
+      - Ember Spire Bazaar
+      - Ashwind Spice Counter
+      - Redflare Provision House
+      - Ember-Saffron Crossroad
+  - name: Saffron Basin
+    population: 380
+    stores:
+      - Saffron Caravan Hall
+      - Golden Dune Depot
+      - Ember-Saffron Crossroad
+      - Saffron-Ochre Caravan Hub
+  - name: Ochre Reach
+    population: 420
+    stores:
+      - Ochre Vault Outpost
+      - Sunbaked Market Stall
+      - Saffron-Ochre Caravan Hub
+      - Grand Meridian Spice Hub
+  - name: Cinnabar Ridge
+    population: 340
+    stores:
+      - Cinnabar Salt Exchange
+      - Vermilion Trade Post
+      - Grand Meridian Spice Hub
+  - name: Topaz Hollow
+    population: 450
+    stores:
+      - Topaz Guild Hall
+      - Gilded Oasis Counter
+      - Ambercrest Supply Depot
+      - Topaz-Quartz Junction
+      - Topaz-Cinder Border Post
+  - name: Quartz Cistern
+    population: 310
+    stores:
+      - Quartz Well Market
+      - Crystal Sand Outfitter
+      - Topaz-Quartz Junction
+      - Quartz-Obsidian Outpost
+  - name: Obsidian Pass
+    population: 270
+    stores:
+      - Obsidian Gate Depot
+      - Blackglass Waystation
+      - Quartz-Obsidian Outpost
+      - Obsidian-Sirocco Ridge Post
+  - name: Duneveil Hollow
+    population: 330
+    stores:
+      - Duneveil Caravan Post
+      - Shadowsand Dry Goods
+      - Duneveil-Redrock Gate
+      - Duneveil-Mirage Waystation
+  - name: Redrock Basin
+    population: 440
+    stores:
+      - Redrock Merchant House
+      - Ironstone Spice Market
+      - Duneveil-Redrock Gate
+      - Redrock-Saltwind Crossing
+      - Redrock-Tamarisk Pass
+  - name: Saltwind Reach
+    population: 390
+    stores:
+      - Saltwind Night Bazaar
+      - Whitecrust Provisioner
+      - Redrock-Saltwind Crossing
+  - name: Sunstone Plateau
+    population: 470
+    stores:
+      - Sunstone Citadel Market
+      - Solstice Spice Vault
+      - Radiant Caravan Exchange
+      - Sunstone-Jackal Terrace
+      - Grand Meridian Spice Hub
+  - name: Cinder Cistern
+    population: 360
+    stores:
+      - Cinderwell Supply House
+      - Smokestone Dry Goods
+      - Topaz-Cinder Border Post
+      - Eastern Tri-Basin Bazaar
+  - name: Copperhead Ridge
+    population: 320
+    stores:
+      - Copperhead Trade Post
+      - Bronze Dune Exchange
+      - Eastern Tri-Basin Bazaar
+  - name: Sirocco Pass
+    population: 290
+    stores:
+      - Sirocco Wind Market
+      - Hotwind Caravan Stall
+      - Obsidian-Sirocco Ridge Post
+      - Sirocco-Starfall Exchange
+  - name: Mirage Hollow
+    population: 240
+    stores:
+      - Mirage Oasis Depot
+      - Fata Morgana Provisions
+      - Shimmertide Supply Post
+      - Duneveil-Mirage Waystation
+  - name: Tamarisk Basin
+    population: 300
+    stores:
+      - Tamarisk Shade Market
+      - Cedarbark Dry Goods
+      - Redrock-Tamarisk Pass
+      - Tamarisk-Glassdune Bridge
+  - name: Glassdune Reach
+    population: 260
+    stores:
+      - Glassdune Outfitter
+      - Silica Ridge Counter
+      - Vitrified Sand Bazaar
+      - Tamarisk-Glassdune Bridge
+  - name: Jackal Ridge
+    population: 220
+    stores:
+      - Jackal Den Waystation
+      - Coyote Pass Provisions
+      - Sunstone-Jackal Terrace
+  - name: Brimstone Plateau
+    population: 280
+    stores:
+      - Brimstone Salt Shop
+      - Sulfur Mesa Outpost
+      - Eastern Tri-Basin Bazaar
+  - name: Starfall Cistern
+    population: 265
+    stores:
+      - Starfall Basin Market
+      - Nightsky Caravan Post
+      - Sirocco-Starfall Exchange

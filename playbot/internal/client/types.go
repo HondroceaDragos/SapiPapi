@@ -179,9 +179,10 @@ type StoreDetail struct {
 
 // ZoneSummary is one zone entry in GET /game/state.
 type ZoneSummary struct {
-	Id         int64  `json:"id"`
-	Name       string `json:"name"`
-	Population int    `json:"population"`
+	Id         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Population int     `json:"population"`
+	StoreIds   []int64 `json:"storeIds"`
 }
 
 // GameStateInfo is returned by GET /game/state.

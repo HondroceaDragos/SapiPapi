@@ -1,0 +1,2 @@
+name: High-Price Cash Crunch
+description: Edge-case map with 6x higher wholesale prices (120-150/unit), stressing working-capital reserves during auctions and catching hardcoded retail price assumptions.

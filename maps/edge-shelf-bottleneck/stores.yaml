@@ -1,0 +1,49 @@
+stores:
+  - name: Titan Micro-Kiosk 1
+    shelfCapacity: 40
+  - name: Titan Small Stall
+    shelfCapacity: 120
+  - name: Titan Mega-Warehouse
+    shelfCapacity: 1200
+  - name: Colossus Micro-Kiosk
+    shelfCapacity: 45
+  - name: Colossus Mid Depot
+    shelfCapacity: 250
+  - name: Colossus Mega-Warehouse
+    shelfCapacity: 1100
+  - name: Behemoth Micro-Kiosk
+    shelfCapacity: 50
+  - name: Behemoth Mid Market
+    shelfCapacity: 260
+  - name: Behemoth Grand Hall
+    shelfCapacity: 1000
+  - name: Goliath Kiosk
+    shelfCapacity: 60
+  - name: Goliath Trade Post
+    shelfCapacity: 280
+  - name: Goliath Bulk Silo
+    shelfCapacity: 950
+  - name: Leviathan Kiosk
+    shelfCapacity: 55
+  - name: Leviathan Counter
+    shelfCapacity: 220
+  - name: Leviathan Vault
+    shelfCapacity: 900
+  - name: Mammoth Kiosk
+    shelfCapacity: 40
+  - name: Mammoth Outpost
+    shelfCapacity: 200
+  - name: Mammoth Storehouse
+    shelfCapacity: 850
+  - name: Gargantua Kiosk
+    shelfCapacity: 50
+  - name: Gargantua Bazaar
+    shelfCapacity: 240
+  - name: Gargantua Depot
+    shelfCapacity: 800
+  - name: Atlas Tiny Booth
+    shelfCapacity: 40
+  - name: Atlas Junction Kiosk
+    shelfCapacity: 100
+  - name: Atlas Grand Hub
+    shelfCapacity: 1200

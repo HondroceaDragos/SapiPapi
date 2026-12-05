@@ -29,7 +29,7 @@ func main() {
 	stratName := flag.String("strategy", "expr", "Strategy to run: expr or naive")
 	configPath := flag.String("config", "", "Path to YAML strategy config (defaults to strategy.yaml if present, else built-in defaults)")
 	expLogPath := flag.String("experience-log", "", "Optional JSONL path to log contract features and outcomes for ML training")
-	mlModelPath := flag.String("ml-model", "", "Optional path to trained Random Forest JSON (e.g. contract_forest.json)")
+	mlModelPath := flag.String("ml-model", "", "Optional path to trained Random Forest JSON (defaults to contract_forest.json if present)")
 
 	// Legacy naive strategy flags (kept for --strategy naive benchmarking)
 	bidMult := flag.Float64("bid-multiplier", 0.3, "Naive: fraction of balance to bid (0.0-1.0)")
@@ -117,14 +117,27 @@ func main() {
 			exprStrat.SetExperienceLog(*expLogPath)
 			slog.Info("logging contract experiences", "path", *expLogPath)
 		}
-		if *mlModelPath != "" {
-			rf, rfErr := ml.LoadRandomForest(*mlModelPath)
+		modelFile := *mlModelPath
+		if modelFile == "" {
+			if _, statErr := os.Stat("contract_forest.json"); statErr == nil {
+				modelFile = "contract_forest.json"
+			}
+		}
+		if modelFile != "" {
+			rf, rfErr := ml.LoadRandomForest(modelFile)
 			if rfErr != nil {
-				slog.Error("failed to load ML model", "path", *mlModelPath, "err", rfErr)
+				slog.Error("failed to load ML model", "path", modelFile, "err", rfErr)
 				os.Exit(1)
 			}
-			exprStrat.SetMLModel(rf)
-			slog.Info("loaded trained ML contract model", "path", *mlModelPath)
+			expectedFeatures := len(ml.ContractFeatures{}.Vector())
+			if len(rf.Trees) == 0 {
+				slog.Warn("ML contract model has no trees — ignoring", "path", modelFile)
+			} else if rf.NumFeatures != 0 && rf.NumFeatures != expectedFeatures {
+				slog.Warn("ML contract model feature count mismatch — ignoring", "path", modelFile, "got", rf.NumFeatures, "want", expectedFeatures)
+			} else {
+				exprStrat.SetMLModel(rf)
+				slog.Info("loaded trained ML contract model", "path", modelFile, "trees", len(rf.Trees))
+			}
 		}
 		strat = exprStrat
 	case "naive":
@@ -231,7 +244,7 @@ func main() {
 				return
 			case <-auctionTicker.C:
 				snap := gameState.Snapshot()
-				if snap.Phase == "AUCTION" && len(snap.ActiveAuctions) > 0 {
+				if snap.Phase == "AUCTION" && snap.ActiveAuction != nil {
 					triggerStrategy()
 				}
 			case <-watchdogTicker.C:

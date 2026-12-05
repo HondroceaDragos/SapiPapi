@@ -1,0 +1,66 @@
+zones:
+  - name: Dead Sands Ghost Town
+    population: 0
+    stores:
+      - Ghost Mirage Vault
+      - Ghost Phantom Bazaar
+  - name: Hollow Bones Ghost Reach
+    population: 0
+    stores:
+      - Ghost Ruin Outpost
+  - name: Monarch Citadel
+    population: 480
+    stores:
+      - Monarch Citadel Sole Shop
+  - name: Crown Oasis
+    population: 420
+    stores:
+      - Crown Oasis Monopoly
+  - name: Overcrowded Slum Basin
+    population: 240
+    stores:
+      - Slum Alley Stall A
+      - Slum Alley Stall B
+      - Slum Alley Stall C
+      - Slum Alley Stall D
+      - Slum Alley Stall E
+      - Slum Alley Stall F
+      - Slum Alley Stall G
+  - name: Zenith Quarter
+    population: 400
+    stores:
+      - Zenith Quarter Depot
+      - Zenith Ridge Counter
+      - Zenith Caravan Market
+      - Nexus Constrained Mega-Hub
+      - Nexus Unconstrained Mega-Hub
+  - name: Horizon Basin
+    population: 380
+    stores:
+      - Horizon Basin Post
+      - Horizon Shade Hall
+      - Horizon Dune Shop
+      - Nexus Constrained Mega-Hub
+      - Nexus Unconstrained Mega-Hub
+  - name: Meridian Reach
+    population: 360
+    stores:
+      - Meridian Reach Outpost
+      - Meridian Salt Counter
+      - Meridian Dry Goods
+      - Nexus Constrained Mega-Hub
+      - Nexus Unconstrained Mega-Hub
+  - name: Solstice Hollow
+    population: 340
+    stores:
+      - Solstice Hollow Depot
+      - Solstice Well Market
+      - Solstice Caravan Exchange
+      - Nexus Constrained Mega-Hub
+      - Nexus Unconstrained Mega-Hub
+  - name: Fringe Outskirts
+    population: 180
+    stores:
+      - Solstice Caravan Exchange
+      - Ghost Ruin Outpost
+      - Meridian Dry Goods

@@ -30,25 +30,36 @@ type GameParams struct {
 
 // AuctionConfig configures auction valuation and bidding via expr-lang.
 type AuctionConfig struct {
-	CashReserveFraction float64 `yaml:"cash_reserve_fraction"`
-	SnipeWindowMs       int64   `yaml:"snipe_window_ms"`
-	ReserveBufferMs     int64   `yaml:"reserve_buffer_ms"`
-	BidValueExpr        string  `yaml:"bid_value_expr"`
-	BidAmountExpr       string  `yaml:"bid_amount_expr"`
+	CashReserveFraction        float64 `yaml:"cash_reserve_fraction"`
+	WorkingCapitalReserveTicks float64 `yaml:"working_capital_reserve_ticks"`
+	SnipeWindowMs              int64   `yaml:"snipe_window_ms"`
+	ReserveBufferMs            int64   `yaml:"reserve_buffer_ms"`
+	BidValueExpr               string  `yaml:"bid_value_expr"`
+	BidAmountExpr              string  `yaml:"bid_amount_expr"`
 }
 
 // ContractsConfig configures supplier selection, sizing, and offer pricing via expr-lang.
 type ContractsConfig struct {
-	TargetQtyExpr  string `yaml:"target_qty_expr"`
-	OfferPriceExpr string `yaml:"offer_price_expr"`
-	DurationExpr   string `yaml:"duration_expr"`
+	WorkingCapitalReserveFraction float64 `yaml:"working_capital_reserve_fraction"`
+	LongTermTickFraction          float64 `yaml:"long_term_tick_fraction"`
+	SafetyBufferFraction          float64 `yaml:"safety_buffer_fraction"`
+	QueuePremium                  int64   `yaml:"queue_premium"`
+	BurstQueuePremium             int64   `yaml:"burst_queue_premium"`
+	EarlyDurationCap              int     `yaml:"early_duration_cap"`
+	BurstDurationCap              int     `yaml:"burst_duration_cap"`
+	CancelStuckTicks              int     `yaml:"cancel_stuck_ticks"`
+	AntiSpamCoverageRatio         float64 `yaml:"anti_spam_coverage_ratio"`
+	TargetQtyExpr                 string  `yaml:"target_qty_expr"`
+	OfferPriceExpr                string  `yaml:"offer_price_expr"`
+	DurationExpr                  string  `yaml:"duration_expr"`
 }
 
 // PricingConfig configures initial and dynamic store pricing via expr-lang.
 type PricingConfig struct {
-	MinPriceDelta    int64  `yaml:"min_price_delta"`
-	InitialPriceExpr string `yaml:"initial_price_expr"`
-	PriceExpr        string `yaml:"price_expr"`
+	MinPriceDelta     int64   `yaml:"min_price_delta"`
+	BurstPricePremium float64 `yaml:"burst_price_premium"`
+	InitialPriceExpr  string  `yaml:"initial_price_expr"`
+	PriceExpr         string  `yaml:"price_expr"`
 }
 
 // ExprConfig is the top-level YAML configuration for ExprStrategy.
@@ -64,7 +75,6 @@ type AuctionExprEnv struct {
 	Balance           float64 `expr:"balance"`
 	StartingBalance   float64 `expr:"startingBalance"`
 	WonStores         float64 `expr:"wonStores"`
-	PendingBids       float64 `expr:"pendingBids"`
 	MaxStores         float64 `expr:"maxStores"`
 	RemainingSlots    float64 `expr:"remainingSlots"`
 	ShelfCapacity     float64 `expr:"shelfCapacity"`
@@ -73,6 +83,9 @@ type AuctionExprEnv struct {
 	EstCustomers      float64 `expr:"estCustomers"`
 	EstDemandPerTick  float64 `expr:"estDemandPerTick"`
 	EstCompetitors    float64 `expr:"estCompetitors"`
+	StoreScore        float64 `expr:"storeScore"`
+	StorePercentile   float64 `expr:"storePercentile"`
+	RemainingRounds   float64 `expr:"remainingRounds"`
 	AvgWholesaleCost  float64 `expr:"avgWholesaleCost"`
 	MinWholesaleCost  float64 `expr:"minWholesaleCost"`
 	ReservationPrice  float64 `expr:"reservationPrice"`
@@ -86,7 +99,6 @@ type AuctionExprEnv struct {
 	MaxValuation      float64 `expr:"maxValuation"`
 	MsRemaining       float64 `expr:"msRemaining"`
 	Restricted        bool    `expr:"restricted"`
-	OpenRoundsCount   float64 `expr:"openRoundsCount"`
 	TotalStores       float64 `expr:"totalStores"`
 	TotalZones        float64 `expr:"totalZones"`
 	ReserveCash       float64 `expr:"reserveCash"`
@@ -125,8 +137,10 @@ type ContractExprEnv struct {
 	SupplierFree         float64 `expr:"supplierFree"`
 	SupplierUtilization  float64 `expr:"supplierUtilization"`
 	SupplierQueuedQty    float64 `expr:"supplierQueuedQty"`
-	StockoutStreak       float64 `expr:"stockoutStreak"`
-	CancelPenaltyPercent float64 `expr:"cancelPenaltyPercent"`
+	StockoutStreak            float64 `expr:"stockoutStreak"`
+	CancelPenaltyPercent      float64 `expr:"cancelPenaltyPercent"`
+	WorkingCapitalReserve     float64 `expr:"workingCapitalReserve"`
+	WorkingCapitalReserveFrac float64 `expr:"workingCapitalReserveFrac"`
 }
 
 // PricingExprEnv is the evaluation context for store pricing expr-lang formulas.
@@ -192,17 +206,24 @@ func DefaultExprConfig() ExprConfig {
 			MaxTotalContracts:            5000,
 		},
 		Auction: AuctionConfig{
-			CashReserveFraction: 0.25,
-			SnipeWindowMs:       2500,
-			ReserveBufferMs:     450,
+			CashReserveFraction:        0.25,
+			WorkingCapitalReserveTicks: 2.0,
+			SnipeWindowMs:              2500,
+			ReserveBufferMs:            450,
 			BidValueExpr: `
 				remainingSlots <= 0 ? 0 :
+				(wonStores >= 1 && remainingRounds > remainingSlots + 2 && storePercentile < max(0.0, 0.70 * (1.0 - remainingSlots / max(1.0, remainingRounds - 1.0)))) ? 0 :
 				min(
 					maxAffordable,
 					max(
 						minBid,
 						estDemandPerTick * estUnitMargin * min(playingTicks, 40) * 0.35
 						* (shelfCapacity > 0 ? min(1.0, shelfCapacity / max(1.0, estDemandPerTick * 1.5)) : 1.0)
+						* (wonStores == 0 && remainingRounds <= 4
+							? (1.0 + 0.4 * (5.0 - remainingRounds))
+							: (remainingRounds <= remainingSlots + 2
+								? (1.0 + 0.2 * (remainingSlots + 3.0 - remainingRounds))
+								: (wonStores == 0 && storePercentile < 0.5 ? (0.4 + 0.6 * storePercentile) : 1.0)))
 					) / max(1.0, remainingSlots * 0.75)
 				)
 			`,
@@ -213,6 +234,15 @@ func DefaultExprConfig() ExprConfig {
 			`,
 		},
 		Contracts: ContractsConfig{
+			WorkingCapitalReserveFraction: 0.10,
+			LongTermTickFraction:          0.70,
+			SafetyBufferFraction:          0.30,
+			QueuePremium:                  2,
+			BurstQueuePremium:             4,
+			EarlyDurationCap:              8,
+			BurstDurationCap:              10,
+			CancelStuckTicks:              3,
+			AntiSpamCoverageRatio:         0.15,
 			TargetQtyExpr: `
 				ticksLeft <= 1 ? 0 :
 				floor(clamp(
@@ -222,16 +252,19 @@ func DefaultExprConfig() ExprConfig {
 				))
 			`,
 			OfferPriceExpr: `
-				supplierUtilization > 0.85 || stockoutStreak > 0
-					? min(reservationPrice - 2, supplierPrice + max(1, floor(supplierPrice * 0.12)))
-					: (supplierUtilization > 0.65 ? supplierPrice + 1 : supplierPrice)
+				supplierUtilization >= 1.0
+					? min(max(supplierPrice + 1, price - 3), supplierPrice + max(6, floor(supplierPrice * (stockoutStreak > 0 ? 0.50 : 0.30))))
+					: (supplierUtilization > 0.85 || stockoutStreak > 0
+						? min(reservationPrice - 2, supplierPrice + max(1, floor(supplierPrice * 0.12)))
+						: (supplierUtilization > 0.65 ? supplierPrice + 1 : supplierPrice))
 			`,
 			DurationExpr: `
 				clamp(ticksLeft - 1, 2, maxDuration)
 			`,
 		},
 		Pricing: PricingConfig{
-			MinPriceDelta: 1,
+			MinPriceDelta:     1,
+			BurstPricePremium: 3.0,
 			InitialPriceExpr: `
 				max(minWholesaleCost + 1, round((reservationPrice + minWholesaleCost) / 2.0))
 			`,
@@ -240,11 +273,11 @@ func DefaultExprConfig() ExprConfig {
 					? max(minWholesaleCost + 1, round(usedShelf > 0 && clearingPrice > minWholesaleCost ? max(clearingPrice, profitOptPrice * 0.9) : profitOptPrice))
 					: clamp(
 						usedShelf <= 0
-							? profitOptPrice
+							? (rating < 3.5 && competitorAvgPrice > marginalCost + 3 ? min(profitOptPrice, competitorAvgPrice - 1) : profitOptPrice)
 							: (clearingPrice > profitOptPrice
-								? clearingPrice
+								? (rating < 3.5 ? min(clearingPrice, profitOptPrice + 2) : min(clearingPrice, profitOptPrice + 6))
 								: (competitorAvgPrice > 0 && estCompetitors >= 2
-									? (profitOptPrice * 0.75 + competitorAvgPrice * 0.25)
+									? (profitOptPrice * 0.70 + competitorAvgPrice * 0.30)
 									: profitOptPrice - (stockoutOccurred ? 0 : (rating < 3.5 ? 1 : 0)))),
 						max(minWholesaleCost + 1, marginalCost + 1),
 						max(minWholesaleCost + 2, reservationPrice - 1)

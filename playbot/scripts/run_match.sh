@@ -79,7 +79,7 @@ if [ -n "$ML_MODEL" ] && [ -f "$ML_MODEL" ]; then
 fi
 
 echo "Connecting bots..."
-/tmp/spicerush-bot --server "$BASE" --api-key alpha-key-0000000100000000000000 &
+/tmp/spicerush-bot --server "$BASE" --api-key alpha-key-0000000100000000000000 --experience-log "$EXP_LOG" ${ML_FLAG[@]+"${ML_FLAG[@]}"} &
 PIDS+=($!)
 /home/dani/SpiceRush/playbot/cmd/robots/brute_force_machine --api-key beta-key-00000000200000000000000  &
 PIDS+=($!)

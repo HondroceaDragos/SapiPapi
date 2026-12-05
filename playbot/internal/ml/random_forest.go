@@ -50,8 +50,9 @@ type TreeNode struct {
 
 // RandomForest is an ensemble of bagged regression trees.
 type RandomForest struct {
-	Config RFConfig    `json:"config"`
-	Trees  []*TreeNode `json:"trees"`
+	Config      RFConfig    `json:"config"`
+	NumFeatures int         `json:"numFeatures,omitempty"`
+	Trees       []*TreeNode `json:"trees"`
 }
 
 // NewRandomForest creates an untrained RandomForest with the given config.
@@ -88,6 +89,7 @@ func (rf *RandomForest) Fit(samples []TrainingSample) error {
 	}
 
 	rng := rand.New(rand.NewSource(rf.Config.Seed))
+	rf.NumFeatures = numFeatures
 	rf.Trees = make([]*TreeNode, rf.Config.NumTrees)
 	n := len(samples)
 

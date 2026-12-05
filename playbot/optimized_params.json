@@ -1,0 +1,10 @@
+{
+  "longTermTickFraction": 0.5,
+  "workingCapitalReserveFraction": 0.1,
+  "safetyBufferFraction": 0.5,
+  "queuePremium": 2,
+  "burstQueuePremium": 4,
+  "burstPricePremium": 8,
+  "earlyDurationCap": 5.75,
+  "burstDurationCap": 5
+}

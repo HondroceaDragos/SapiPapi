@@ -14,8 +14,9 @@ type ContractFeatures struct {
 	OfferMarkupRatio   float64 // offeredPrice / supplierPrice
 	QtyToDemandRatio   float64 // quantityPerTick / max(1, estDemandPerTick)
 	DurationRatio      float64 // durationTicks / maxDuration
-	RatingNormalized   float64 // rating / 5.0
-	StockoutStreak     float64 // consecutive stockout ticks (clamped)
+	RatingNormalized          float64 // rating / 5.0
+	StockoutStreak            float64 // consecutive stockout ticks (clamped)
+	WorkingCapitalReserveFrac float64 // fraction of balance kept as working capital reserve
 }
 
 // Vector converts ContractFeatures into a fixed-order float64 slice for the forest.
@@ -32,6 +33,7 @@ func (f ContractFeatures) Vector() []float64 {
 		f.DurationRatio,
 		f.RatingNormalized,
 		math.Min(10.0, f.StockoutStreak),
+		f.WorkingCapitalReserveFrac,
 	}
 }
 

@@ -1,0 +1,49 @@
+stores:
+  - name: Bullion Ridge Exchange
+    shelfCapacity: 420
+  - name: Bullion Vault Counter
+    shelfCapacity: 410
+  - name: Bullion Spice Hall
+    shelfCapacity: 400
+  - name: Platinum Basin Depot
+    shelfCapacity: 390
+  - name: Platinum Gate Market
+    shelfCapacity: 380
+  - name: Platinum Dune Shop
+    shelfCapacity: 370
+  - name: Sovereign Reach Post
+    shelfCapacity: 360
+  - name: Sovereign Caravan Hall
+    shelfCapacity: 350
+  - name: Sovereign Salt Booth
+    shelfCapacity: 340
+  - name: Treasury Hollow Depot
+    shelfCapacity: 340
+  - name: Treasury Oasis Stall
+    shelfCapacity: 330
+  - name: Treasury Cliff Market
+    shelfCapacity: 320
+  - name: Reserve Flats Counter
+    shelfCapacity: 310
+  - name: Reserve Pass Provisions
+    shelfCapacity: 300
+  - name: Reserve Well Bazaar
+    shelfCapacity: 290
+  - name: Minting Canyon Post
+    shelfCapacity: 290
+  - name: Minting Shade Depot
+    shelfCapacity: 280
+  - name: Minting Waystation
+    shelfCapacity: 270
+  - name: Ingot Cistern Outpost
+    shelfCapacity: 270
+  - name: Ingot Terrace Shop
+    shelfCapacity: 260
+  - name: Bullion-Platinum Hub
+    shelfCapacity: 420
+  - name: Sovereign-Treasury Hub
+    shelfCapacity: 360
+  - name: Reserve-Minting Crossing
+    shelfCapacity: 310
+  - name: Minting-Ingot Junction
+    shelfCapacity: 290

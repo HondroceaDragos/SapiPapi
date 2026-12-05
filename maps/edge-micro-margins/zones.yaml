@@ -1,0 +1,56 @@
+zones:
+  - name: Bullion Ridge
+    population: 420
+    stores:
+      - Bullion Ridge Exchange
+      - Bullion Vault Counter
+      - Bullion Spice Hall
+      - Bullion-Platinum Hub
+  - name: Platinum Basin
+    population: 390
+    stores:
+      - Platinum Basin Depot
+      - Platinum Gate Market
+      - Platinum Dune Shop
+      - Bullion-Platinum Hub
+  - name: Sovereign Reach
+    population: 360
+    stores:
+      - Sovereign Reach Post
+      - Sovereign Caravan Hall
+      - Sovereign Salt Booth
+      - Sovereign-Treasury Hub
+  - name: Treasury Hollow
+    population: 340
+    stores:
+      - Treasury Hollow Depot
+      - Treasury Oasis Stall
+      - Treasury Cliff Market
+      - Sovereign-Treasury Hub
+  - name: Reserve Flats
+    population: 320
+    stores:
+      - Reserve Flats Counter
+      - Reserve Pass Provisions
+      - Reserve Well Bazaar
+      - Reserve-Minting Crossing
+  - name: Minting Canyon
+    population: 300
+    stores:
+      - Minting Canyon Post
+      - Minting Shade Depot
+      - Minting Waystation
+      - Reserve-Minting Crossing
+      - Minting-Ingot Junction
+  - name: Ingot Cistern
+    population: 290
+    stores:
+      - Ingot Cistern Outpost
+      - Ingot Terrace Shop
+      - Minting-Ingot Junction
+  - name: Coiner Verge
+    population: 300
+    stores:
+      - Platinum Dune Shop
+      - Treasury Cliff Market
+      - Ingot Terrace Shop

@@ -1,0 +1,231 @@
+zones:
+  - name: Archipelago Sector 01
+    population: 480
+    stores:
+      - Archipelago Outpost 01A
+      - Archipelago Outpost 01B
+      - Archipelago Outpost 01C
+      - Archipelago Link 01-02
+      - Archipelago Tri-Hub Alpha
+  - name: Archipelago Sector 02
+    population: 440
+    stores:
+      - Archipelago Outpost 02A
+      - Archipelago Outpost 02B
+      - Archipelago Link 01-02
+      - Archipelago Link 02-03
+      - Archipelago Tri-Hub Alpha
+  - name: Archipelago Sector 03
+    population: 410
+    stores:
+      - Archipelago Outpost 03A
+      - Archipelago Outpost 03B
+      - Archipelago Link 02-03
+      - Archipelago Link 03-04
+  - name: Archipelago Sector 04
+    population: 390
+    stores:
+      - Archipelago Outpost 04A
+      - Archipelago Outpost 04B
+      - Archipelago Link 03-04
+      - Archipelago Link 04-05
+      - Archipelago Quad-Nexus West
+  - name: Archipelago Sector 05
+    population: 460
+    stores:
+      - Archipelago Outpost 05A
+      - Archipelago Outpost 05B
+      - Archipelago Outpost 05C
+      - Archipelago Link 04-05
+      - Archipelago Link 05-06
+      - Archipelago Quad-Nexus West
+  - name: Archipelago Sector 06
+    population: 370
+    stores:
+      - Archipelago Outpost 06A
+      - Archipelago Outpost 06B
+      - Archipelago Link 05-06
+      - Archipelago Link 06-07
+      - Archipelago Tri-Hub Beta
+  - name: Archipelago Sector 07
+    population: 350
+    stores:
+      - Archipelago Outpost 07A
+      - Archipelago Outpost 07B
+      - Archipelago Link 06-07
+      - Archipelago Link 07-08
+      - Archipelago Tri-Hub Beta
+  - name: Archipelago Sector 08
+    population: 330
+    stores:
+      - Archipelago Outpost 08A
+      - Archipelago Outpost 08B
+      - Archipelago Link 07-08
+      - Archipelago Link 08-09
+  - name: Archipelago Sector 09
+    population: 420
+    stores:
+      - Archipelago Outpost 09A
+      - Archipelago Outpost 09B
+      - Archipelago Outpost 09C
+      - Archipelago Link 08-09
+      - Archipelago Link 09-10
+  - name: Archipelago Sector 10
+    population: 310
+    stores:
+      - Archipelago Outpost 10A
+      - Archipelago Outpost 10B
+      - Archipelago Link 09-10
+      - Archipelago Tri-Hub Gamma
+  - name: Archipelago Sector 11
+    population: 470
+    stores:
+      - Archipelago Outpost 11A
+      - Archipelago Outpost 11B
+      - Archipelago Outpost 11C
+      - Archipelago Link 11-12
+      - Archipelago Tri-Hub Alpha
+  - name: Archipelago Sector 12
+    population: 400
+    stores:
+      - Archipelago Outpost 12A
+      - Archipelago Outpost 12B
+      - Archipelago Link 11-12
+      - Archipelago Link 12-13
+  - name: Archipelago Sector 13
+    population: 380
+    stores:
+      - Archipelago Outpost 13A
+      - Archipelago Outpost 13B
+      - Archipelago Link 12-13
+      - Archipelago Link 13-14
+  - name: Archipelago Sector 14
+    population: 360
+    stores:
+      - Archipelago Outpost 14A
+      - Archipelago Outpost 14B
+      - Archipelago Link 13-14
+      - Archipelago Link 14-15
+      - Archipelago Quad-Nexus West
+  - name: Archipelago Sector 15
+    population: 490
+    stores:
+      - Archipelago Outpost 15A
+      - Archipelago Outpost 15B
+      - Archipelago Outpost 15C
+      - Archipelago Link 14-15
+      - Archipelago Quad-Nexus West
+      - Archipelago Quad-Nexus East
+  - name: Archipelago Sector 16
+    population: 340
+    stores:
+      - Archipelago Outpost 16A
+      - Archipelago Outpost 16B
+      - Archipelago Link 16-17
+      - Archipelago Tri-Hub Beta
+      - Archipelago Quad-Nexus East
+  - name: Archipelago Sector 17
+    population: 320
+    stores:
+      - Archipelago Outpost 17A
+      - Archipelago Outpost 17B
+      - Archipelago Link 16-17
+      - Archipelago Link 17-18
+  - name: Archipelago Sector 18
+    population: 300
+    stores:
+      - Archipelago Outpost 18A
+      - Archipelago Outpost 18B
+      - Archipelago Link 17-18
+      - Archipelago Link 18-19
+  - name: Archipelago Sector 19
+    population: 430
+    stores:
+      - Archipelago Outpost 19A
+      - Archipelago Outpost 19B
+      - Archipelago Outpost 19C
+      - Archipelago Link 18-19
+      - Archipelago Link 19-20
+      - Archipelago Tri-Hub Gamma
+  - name: Archipelago Sector 20
+    population: 290
+    stores:
+      - Archipelago Outpost 20A
+      - Archipelago Outpost 20B
+      - Archipelago Link 19-20
+      - Archipelago Tri-Hub Gamma
+  - name: Archipelago Sector 21
+    population: 450
+    stores:
+      - Archipelago Outpost 21A
+      - Archipelago Outpost 21B
+      - Archipelago Outpost 21C
+      - Archipelago Link 21-22
+      - Archipelago Tri-Hub Delta
+  - name: Archipelago Sector 22
+    population: 370
+    stores:
+      - Archipelago Outpost 22A
+      - Archipelago Outpost 22B
+      - Archipelago Link 21-22
+      - Archipelago Link 22-23
+      - Archipelago Tri-Hub Delta
+  - name: Archipelago Sector 23
+    population: 350
+    stores:
+      - Archipelago Outpost 23A
+      - Archipelago Outpost 23B
+      - Archipelago Link 22-23
+      - Archipelago Link 23-24
+      - Archipelago Tri-Hub Delta
+  - name: Archipelago Sector 24
+    population: 330
+    stores:
+      - Archipelago Outpost 24A
+      - Archipelago Outpost 24B
+      - Archipelago Link 23-24
+      - Archipelago Tri-Hub Epsilon
+  - name: Archipelago Sector 25
+    population: 440
+    stores:
+      - Archipelago Outpost 25A
+      - Archipelago Outpost 25B
+      - Archipelago Outpost 25C
+      - Archipelago Link 25-26
+      - Archipelago Quad-Nexus East
+      - Archipelago Tri-Hub Epsilon
+  - name: Archipelago Sector 26
+    population: 280
+    stores:
+      - Archipelago Outpost 26A
+      - Archipelago Outpost 26B
+      - Archipelago Link 25-26
+      - Archipelago Quad-Nexus East
+      - Archipelago Tri-Hub Epsilon
+  - name: Archipelago Sector 27
+    population: 260
+    stores:
+      - Archipelago Outpost 27A
+      - Archipelago Outpost 27B
+      - Archipelago Link 27-28
+      - Archipelago Tri-Hub Zeta
+  - name: Archipelago Sector 28
+    population: 250
+    stores:
+      - Archipelago Outpost 28A
+      - Archipelago Outpost 28B
+      - Archipelago Link 27-28
+      - Archipelago Tri-Hub Zeta
+  - name: Archipelago Sector 29
+    population: 390
+    stores:
+      - Archipelago Outpost 29A
+      - Archipelago Outpost 29B
+      - Archipelago Outpost 29C
+      - Archipelago Tri-Hub Zeta
+  - name: Archipelago Sector 30
+    population: 230
+    stores:
+      - Archipelago Outpost 30A
+      - Archipelago Outpost 30B
+      - Archipelago Outpost 30C

@@ -1,0 +1,56 @@
+zones:
+  - name: Crunch Heights
+    population: 500
+    stores:
+      - Crunch North Bazaar
+      - Crunch Ridge Exchange
+      - Crunch Oasis Counter
+      - Crunch-Parched Junction
+  - name: Parched Plateau
+    population: 450
+    stores:
+      - Parched Mesa Market
+      - Parched Dune Depot
+      - Parched Gate Outpost
+      - Crunch-Parched Junction
+  - name: Thirst Basin
+    population: 420
+    stores:
+      - Thirst Basin Hall
+      - Thirst Spire Counter
+      - Thirst Well Provisions
+      - Thirst-Drybed Crossing
+  - name: Drybed Hollow
+    population: 400
+    stores:
+      - Drybed Caravan Post
+      - Drybed Salt Vault
+      - Drybed Wind Market
+      - Thirst-Drybed Crossing
+  - name: Scarcity Reach
+    population: 380
+    stores:
+      - Scarcity Hollow Shop
+      - Scarcity Canyon Stall
+      - Scarcity Cliff Depot
+      - Scarcity-Ration Bridge
+  - name: Ration Ridge
+    population: 360
+    stores:
+      - Ration Ridge Outfitter
+      - Ration Flats Counter
+      - Ration Pass Exchange
+      - Scarcity-Ration Bridge
+      - Ration-Arid Border Post
+  - name: Arid Cistern
+    population: 350
+    stores:
+      - Arid Reach Provisions
+      - Arid Cistern Market
+      - Ration-Arid Border Post
+  - name: Dustbowl Verge
+    population: 340
+    stores:
+      - Drybed Wind Market
+      - Scarcity Cliff Depot
+      - Arid Cistern Market

@@ -1,0 +1,31 @@
+suppliers:
+  - name: Bullion Deep Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 120
+    capacityPerTick: 750
+  - name: Platinum Spice Syndicate
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 125
+    capacityPerTick: 800
+  - name: Sovereign Extraction Ltd.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 130
+    capacityPerTick: 850
+  - name: Treasury Bulk Hauling
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 135
+    capacityPerTick: 900
+  - name: Reserve Caravan Combine
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 140
+    capacityPerTick: 950
+  - name: Imperial Mint Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 150
+    capacityPerTick: 1000

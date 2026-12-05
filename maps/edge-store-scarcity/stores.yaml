@@ -1,0 +1,21 @@
+stores:
+  - name: Cutthroat Crown Exchange
+    shelfCapacity: 600
+  - name: Cutthroat Viper Stall
+    shelfCapacity: 550
+  - name: Dagger Ridge Outpost
+    shelfCapacity: 520
+  - name: Dagger Crossroad Hub
+    shelfCapacity: 580
+  - name: Razor Dune Market
+    shelfCapacity: 500
+  - name: Razor Oasis Counter
+    shelfCapacity: 480
+  - name: Jackknife Trade Hall
+    shelfCapacity: 460
+  - name: Jackknife Border Vault
+    shelfCapacity: 500
+  - name: Scimitar Canyon Post
+    shelfCapacity: 440
+  - name: Scimitar Well Bazaar
+    shelfCapacity: 420
