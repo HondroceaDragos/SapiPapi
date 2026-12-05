@@ -296,9 +296,9 @@ func main() {
 		stopPendingTimer()
 	}()
 
-	// Fast sequential auction snipe timer (100ms) + phase watchdog.
+	// Fast sequential auction anti-snipe timer (35ms) + phase watchdog.
 	go func() {
-		auctionTicker := time.NewTicker(100 * time.Millisecond)
+		auctionTicker := time.NewTicker(35 * time.Millisecond)
 		watchdogTicker := time.NewTicker(5 * time.Second)
 		defer auctionTicker.Stop()
 		defer watchdogTicker.Stop()

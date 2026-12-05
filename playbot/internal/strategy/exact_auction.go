@@ -735,11 +735,12 @@ func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []in
 	avgCost := avgSupplierPrice(snap.Suppliers)
 	dMax := float64(s.effectiveMaxDuration(gp))
 	ticks := math.Min(dMax, s.params.WorkingCapTicks)
+	if ticks > 5.0 {
+		// Cap initial working-capital window at 5 ticks so long-horizon games don't over-reserve cash.
+		ticks = 5.0
+	}
 	if antiDNQ {
 		ticks = math.Min(ticks, 1.5)
-	} else if len(ownedIDs) >= 1 && ticks < 6.0 {
-		// When bidding for a 2nd+ store, keep enough cash to stock all stores smoothly at Tick 1.
-		ticks = math.Min(dMax, 6.0)
 	}
 
 	all := make([]int64, 0, len(ownedIDs)+1)
@@ -762,5 +763,26 @@ func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []in
 		}
 		req += q * avgCost * ticks
 	}
-	return int64(math.Ceil(req))
+
+	res := int64(math.Ceil(req))
+	// Anchor a sensible ceiling to StartingBalance (35% normal, 15% under antiDNQ) so high-volume
+	// or high-wholesale maps never lock playbot out of buying a 2nd outpost while still preserving
+	// a strong Tick-1 operating reserve against early bankruptcy.
+	var baseBal int64
+	if snap.AuctionSettings != nil && snap.AuctionSettings.StartingBalance > 0 {
+		baseBal = snap.AuctionSettings.StartingBalance
+	} else {
+		baseBal = snap.Balance
+	}
+	if baseBal > 0 {
+		maxFrac := 0.35
+		if antiDNQ {
+			maxFrac = 0.15
+		}
+		capWC := int64(math.Floor(float64(baseBal) * maxFrac))
+		if capWC > 0 && res > capWC {
+			res = capWC
+		}
+	}
+	return res
 }

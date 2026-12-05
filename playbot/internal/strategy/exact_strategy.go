@@ -26,10 +26,11 @@ type ExactStrategy struct {
 	state  *game.State
 	opp    *OpponentTracker
 
-	lastGameTick     int64
-	lastPhase        string
-	learnedMaxDur    int
-	contractLimitHit bool
+	lastGameTick         int64
+	lastPhase            string
+	learnedMaxDur        int
+	inferredPlayingTicks int64
+	contractLimitHit     bool
 
 	seenRoundOpen map[int64]bool
 	lastBidSentAt time.Time
@@ -107,6 +108,7 @@ func (s *ExactStrategy) OnTick(ctx context.Context) {
 func (s *ExactStrategy) resetTracking() {
 	s.lastGameTick = 0
 	s.learnedMaxDur = 0
+	s.inferredPlayingTicks = 0
 	s.contractLimitHit = false
 	s.seenRoundOpen = make(map[int64]bool)
 	s.lastPrice = make(map[int64]int64)
@@ -165,7 +167,28 @@ func (s *ExactStrategy) ensureStoreDetails(ctx context.Context, snap game.Snapsh
 }
 
 func (s *ExactStrategy) gameParams() GameParams {
-	return s.gp
+	gp := s.gp
+	if s.inferredPlayingTicks > 0 && s.inferredPlayingTicks < gp.PlayingTicks {
+		gp.PlayingTicks = s.inferredPlayingTicks
+	}
+	return gp
+}
+
+// effectivePlayingTicks returns the planning horizon T for the current tick.
+// If the game continues PLAYING past our configured/inferred PlayingTicks (e.g., tournament
+// playingTicks=1800 with default 500), it seamlessly extends the horizon so the bot never freezes.
+func (s *ExactStrategy) effectivePlayingTicks(currentTick int64) int64 {
+	gp := s.gameParams()
+	T := gp.PlayingTicks
+	if T <= 0 {
+		T = 500
+	}
+	if currentTick >= T {
+		dMax := int64(s.effectiveMaxDuration(gp))
+		ext := max(int64(20), dMax*2)
+		return currentTick + ext
+	}
+	return T
 }
 
 func (s *ExactStrategy) effectiveMaxDuration(gp GameParams) int {

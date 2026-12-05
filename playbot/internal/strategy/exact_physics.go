@@ -180,9 +180,10 @@ func buildStoreZoneContexts(snap game.Snapshot, storeId int64, rating float64, g
 		if !isMonopoly && hasActiveRival && opp != nil {
 			avgP = opp.InferredZonePrice(z.ZoneId)
 		}
-		// If publicStoreVisibility is enabled, blend/use observed rival prices (filtering out >= pRes shields!).
+		// If publicStoreVisibility is enabled, blend/use observed rival prices (filtering out >= pRes shields,
+		// stocked-out spoofers, and below-cost kamikaze prices, weighted by capacity * rating).
 		if !isMonopoly && snap.PublicStoreVisible {
-			if pubAvg := observedRivalAvgPrice(snap, z, storeId, gp); pubAvg > 0 {
+			if pubAvg := observedRivalAvgPrice(snap, z, storeId, gp, opp); pubAvg > 0 {
 				avgP = pubAvg
 			}
 		}
@@ -205,13 +206,17 @@ func buildStoreZoneContexts(snap game.Snapshot, storeId int64, rating float64, g
 	return out
 }
 
-func observedRivalAvgPrice(snap game.Snapshot, z client.ZoneStat, myStoreId int64, gp GameParams) float64 {
+func observedRivalAvgPrice(snap game.Snapshot, z client.ZoneStat, myStoreId int64, gp GameParams, opp *OpponentTracker) float64 {
 	avgCost := avgSupplierPrice(snap.Suppliers)
+	minCost := float64(minSupplierPrice(snap.Suppliers))
 	pRes := gp.DemandElasticityK * avgCost
-	var sum float64
-	var cnt int
+	var weightedSum, weightTotal float64
 	for _, st := range z.Stores {
 		if st.StoreId == myStoreId || st.OwnerTeam == "" || st.OwnerTeam == snap.TeamName {
+			continue
+		}
+		// Ignore stocked-out rivals (they cannot sell and may leave stale/spoof prices).
+		if opp != nil && opp.IsRivalStockedOut(st.StoreId) {
 			continue
 		}
 		ws, ok := snap.WorldStores[st.StoreId]
@@ -219,15 +224,20 @@ func observedRivalAvgPrice(snap game.Snapshot, z client.ZoneStat, myStoreId int6
 			continue
 		}
 		p := float64(ws.Pricing[0].Price)
-		if p > 0 && p < pRes {
-			sum += p
-			cnt++
+		// Filter zero-stock shields (>= pRes) and below-cost kamikaze spoofing (< minCost).
+		if p >= minCost && p < pRes {
+			w := math.Max(0.5, st.Rating)
+			if ws.ShelfCapacity > 0 {
+				w *= math.Min(500.0, float64(ws.ShelfCapacity))
+			}
+			weightedSum += p * w
+			weightTotal += w
 		}
 	}
-	if cnt == 0 {
+	if weightTotal <= 0 {
 		return 0
 	}
-	return sum / float64(cnt)
+	return weightedSum / weightTotal
 }
 
 func avgSupplierPrice(suppliers []client.Supplier) float64 {

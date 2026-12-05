@@ -623,8 +623,11 @@ func (o *OpponentTracker) ClearingPrice(sup client.Supplier, maxProfitable int64
 	if !ok || cp < sup.PricePerUnit {
 		cp = sup.PricePerUnit
 	}
-	// If supplier has plenty of free capacity (> 30% free), we don't need a queue premium.
+	// If supplier has plenty of genuinely unqueued free capacity (> 30% free), we don't need a queue premium.
 	free := sup.CapacityPerTick - sup.UsedCapacity
+	if sup.QueuedQuantity != nil && *sup.QueuedQuantity > 0 {
+		free -= int(*sup.QueuedQuantity)
+	}
 	if sup.CapacityPerTick > 0 && float64(free)/float64(sup.CapacityPerTick) > 0.30 {
 		return sup.PricePerUnit
 	}

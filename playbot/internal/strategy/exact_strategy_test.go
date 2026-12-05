@@ -635,3 +635,118 @@ func TestPredictiveAntiSnipeBeatsLastMillisecondSniper(t *testing.T) {
 		t.Fatalf("expected predictive anti-snipe (bid=%d) to beat 32k last-ms sniper (baseline bid=%d)", antiBid, baseBid)
 	}
 }
+
+func TestSecondStoreWorkingCapitalCappedAt35PercentAndQueuedBreakEven(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 100
+	// High wholesale=90 -> raw 2-store working cap would easily exceed 100,000 without the 35% cap!
+	queued := int64(2000)
+	suppliers := []client.Supplier{
+		{Id: 1, Name: "Jammed", ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 88, CapacityPerTick: 2000, UsedCapacity: 0, QueuedQuantity: &queued},
+		{Id: 2, Name: "Open", ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 90, CapacityPerTick: 2000, UsedCapacity: 0},
+	}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 14600}
+	gs := game.New("alpha", 65000, suppliers)
+	gs.ApplyGameState(&client.GameStateInfo{
+		Phase:            "AUCTION",
+		TeamDisplayNames: map[string]string{"alpha": "Alpha", "beta": "Beta"},
+		AuctionSettings: &client.AuctionSettings{
+			StartingBalance:      100000,
+			RoundDurationSeconds: 10,
+			BidCooldownMs:        500,
+			MaxStoresPerTeam:     2,
+			MinBid:               1,
+			MaxBid:               100000,
+		},
+		Stores: []client.StoreSummary{
+			{Id: 1, Name: "S1", Rating: 3.0, Owner: "alpha"},
+			{Id: 2, Name: "S2", Rating: 3.0},
+		},
+		Zones: []client.ZoneSummary{
+			{Id: 1, Name: "Z1", Population: 1000, StoreIds: []int64{1}},
+			{Id: 2, Name: "Z2", Population: 1000, StoreIds: []int64{2}},
+		},
+	})
+	gs.ApplyStoreDetail(&client.StoreDetail{Id: 1, Name: "S1", ShelfCapacity: 300})
+	gs.ApplyStoreDetail(&client.StoreDetail{Id: 2, Name: "S2", ShelfCapacity: 300})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	wc := strat.requiredWorkingCapital(gs.Snapshot(), []int64{1}, 2, 300, false)
+	if wc != 35000 {
+		t.Fatalf("expected 2nd-store working capital to be capped at 35000 (35%% of 100000), got %d", wc)
+	}
+
+	// Verify QueuedQuantity shifts Pass 1 away from Jammed Sup 1 to Open Sup 2, and viable QUEUED contract
+	// is NOT prematurely cancelled at age=2 when dMaxDeliv*estRetail >= 0.80*dur*offeredPrice!
+	gsPlay := game.New("alpha", 80000, suppliers)
+	gsPlay.Apply(client.Event{Tick: &client.TickEvent{Tick: 12, Phase: "PLAYING"}})
+	gsPlay.Apply(client.Event{ZoneStats: &client.ZoneStatsEvent{Zones: []client.ZoneStat{{
+		ZoneId: 1, ZoneName: "Z1", Population: 400,
+		Stores: []client.StoreStat{{StoreId: 1, StoreName: "S1", Rating: 3.0, OwnerTeam: "alpha"}},
+	}}}})
+	gsPlay.Apply(client.Event{Market: &client.MarketEvent{Stores: []client.StoreState{{
+		StoreId: 1, StoreName: "S1", Rating: 3.0, ShelfCapacity: 200, UsedShelfSpace: 0,
+	}}}})
+	// Submitted tick 10, dur=8, endTick=18 => at tick 12: age=2, dMaxDeliv=5 deliveries left (5*180=900 >> 0.8*8*88=563)!
+	gsPlay.Apply(client.Event{Contracts: &client.ContractsEvent{Contracts: []client.ContractState{{
+		ContractId: 901, SupplierId: 1, StoreId: 1, QuantityPerTick: 50, OfferedPrice: 88,
+		DurationTicks: 8, StartTick: nil, EndTick: 18, Status: "QUEUED",
+	}}}})
+
+	mcPlay := &mockActionClient{suppliers: suppliers, nowMs: 10000}
+	stratPlay := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mcPlay, gsPlay)
+	stratPlay.OnTick(context.Background())
+
+	if len(mcPlay.cancels) != 0 {
+		t.Fatalf("expected viable QUEUED contract (5 deliveries left) NOT to be prematurely cancelled, got %v", mcPlay.cancels)
+	}
+	for _, c := range mcPlay.contracts {
+		if c.SupplierId == 1 {
+			t.Fatalf("expected QueuedQuantity-jammed Supplier 1 to be skipped in favor of open Supplier 2, got %+v", c)
+		}
+	}
+
+	// Verify unbounded continuation when game runs past configured PlayingTicks=100 (e.g. tick 105).
+	if effT := stratPlay.effectivePlayingTicks(105); effT <= 105 {
+		t.Fatalf("expected effectivePlayingTicks(105) > 105 so bot never freezes past configured horizon, got %d", effT)
+	}
+}
+
+func TestAntiPriceWarFloorResistsKamikazeUndercutterAndSpoofer(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 100
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 10000}
+	gs := game.New("alpha", 100000, suppliers)
+	gs.ApplyGameState(&client.GameStateInfo{
+		Phase: "PLAYING",
+		Stores: []client.StoreSummary{
+			{Id: 1, Name: "S1", Rating: 3.0, Owner: "alpha"},
+			{Id: 2, Name: "Kamikaze", Rating: 3.0, Owner: "rival", Pricing: []client.StorePrice{{ProductCategory: "SPICE", QualityTier: "STD", Price: 1}}},
+		},
+		Zones: []client.ZoneSummary{{Id: 1, Name: "Z1", Population: 300, StoreIds: []int64{1, 2}}},
+	})
+	gs.Apply(client.Event{Tick: &client.TickEvent{Tick: 10, Phase: "PLAYING"}})
+	gs.Apply(client.Event{ZoneStats: &client.ZoneStatsEvent{Zones: []client.ZoneStat{{
+		ZoneId: 1, ZoneName: "Z1", Population: 300,
+		Stores: []client.StoreStat{
+			{StoreId: 1, StoreName: "S1", Rating: 3.0, OwnerTeam: "alpha"},
+			{StoreId: 2, StoreName: "Kamikaze", Rating: 3.0, OwnerTeam: "rival"},
+		},
+	}}}})
+	gs.Apply(client.Event{Market: &client.MarketEvent{Stores: []client.StoreState{{
+		StoreId: 1, StoreName: "S1", Rating: 3.0, ShelfCapacity: 250, UsedShelfSpace: 100,
+	}}}})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	if len(mc.pricings) == 0 {
+		t.Fatalf("expected pricing update")
+	}
+	gotP := mc.pricings[len(mc.pricings)-1].Price
+	// Effective wholesale cost is >= 22; bot must NEVER follow a price=1 kamikaze below profitable margin!
+	if gotP < 26 {
+		t.Fatalf("expected anti-price-war floor to hold price >= 26 against kamikaze price=1, got %d", gotP)
+	}
+}
