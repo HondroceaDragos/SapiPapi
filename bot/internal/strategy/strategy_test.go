@@ -3,6 +3,7 @@ package strategy
 import (
 	"testing"
 
+	"github.com/hackathon/sapibot/internal/bidding"
 	"github.com/hackathon/sapibot/internal/client"
 	"github.com/hackathon/sapibot/internal/valuation"
 	"github.com/hackathon/sapibot/internal/world"
@@ -10,8 +11,8 @@ import (
 
 func TestAllProfilesResolveAndDiffer(t *testing.T) {
 	names := Names()
-	if len(names) != 11 {
-		t.Fatalf("expected 11 strategy profiles, got %d (%v)", len(names), names)
+	if len(names) != 16 {
+		t.Fatalf("expected 16 strategy profiles, got %d (%v)", len(names), names)
 	}
 	for _, n := range names {
 		p, err := Get(n)
@@ -76,6 +77,28 @@ func TestAllProfilesResolveAndDiffer(t *testing.T) {
 	}
 	if supply.Valuation.HighCapacityBonus <= 1.0 || supply.Trading.PreferredMaxDuration != 4 || supply.Trading.SafetyBufferFraction < 0.45 {
 		t.Fatalf("unexpected supplylord config: val=%+v trade=%+v", supply.Valuation, supply.Trading)
+	}
+
+	proxy, _ := Get("proxy")
+	inchworm, _ := Get("inchworm")
+	shark, _ := Get("shark")
+	shill, _ := Get("shill")
+	patient, _ := Get("patient")
+
+	if proxy.Bidding.BidStyle != bidding.BidStyleProxy || proxy.Bidding.ProxyJumpFraction < 0.80 {
+		t.Fatalf("unexpected proxy bidding config: %+v", proxy.Bidding)
+	}
+	if inchworm.Bidding.BidStyle != bidding.BidStyleIncremental || inchworm.Bidding.InitialObserveDelay >= 0 {
+		t.Fatalf("unexpected inchworm bidding config: %+v", inchworm.Bidding)
+	}
+	if shark.Bidding.BidStyle != bidding.BidStyleAmbush || shark.Bidding.TopSnipeRank != 3 {
+		t.Fatalf("unexpected shark bidding config: %+v", shark.Bidding)
+	}
+	if shill.Bidding.InitialObserveDelay >= 0 || shill.Bidding.OpeningBidFraction < 0.45 || shill.Bidding.TopSnipeRank >= 0 {
+		t.Fatalf("unexpected shill bidding config: %+v", shill.Bidding)
+	}
+	if patient.Bidding.BidStyle != bidding.BidStyleLateWave {
+		t.Fatalf("unexpected patient bidding config: %+v", patient.Bidding)
 	}
 }
 

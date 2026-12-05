@@ -35,6 +35,11 @@ func Names() []string {
 		"whale",
 		"scavenger",
 		"supplylord",
+		"proxy",
+		"inchworm",
+		"shark",
+		"shill",
+		"patient",
 	}
 }
 
@@ -68,6 +73,16 @@ func Get(name string) (Profile, error) {
 		return scavengerProfile(), nil
 	case "supplylord", "supply", "arbitrage":
 		return supplyLordProfile(), nil
+	case "proxy", "jump", "deterrent":
+		return proxyProfile(), nil
+	case "inchworm", "incremental", "vickrey":
+		return inchwormProfile(), nil
+	case "shark", "ambush", "buzzer":
+		return sharkProfile(), nil
+	case "shill", "pacesetter", "drainer":
+		return shillProfile(), nil
+	case "patient", "latewave", "wave":
+		return patientProfile(), nil
 	default:
 		return Profile{}, fmt.Errorf("unknown strategy %q (valid: %s)", name, strings.Join(Names(), ", "))
 	}
@@ -435,6 +450,164 @@ func supplyLordProfile() Profile {
 			ProactiveQueueBump:   2,
 			MaxAdaptiveBump:      9,
 			PreferredMaxDuration: 4,
+		},
+	}
+}
+
+// proxyProfile uses deterrence jump-bidding: leaps straight to ~88% of its disciplined maxBid
+// on opening to knock out lower-ceiling rivals in one shot without wasting cooldown cycles.
+func proxyProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.68
+	v.MaxBidProfitShare = 0.52
+	v.MaxBidBalanceFraction = 0.38
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+
+	return Profile{
+		Name:        "proxy",
+		Description: "Deterrence jump-bidder: leaps straight to 88% of disciplined maxBid on open to knock out rivals in one shot, steady optimized trading.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   700 * time.Millisecond,
+			Selectivity:           0.88,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.35,
+			TopSnipeRank:          2,
+			BidStyle:              bidding.BidStyleProxy,
+			ProxyJumpFraction:     0.88,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.32,
+			QueuePremium:         2,
+			ProactiveQueueBump:   1,
+			MaxAdaptiveBump:      6,
+		},
+	}
+}
+
+// inchwormProfile is a strict +1 Vickrey penny-pincher: starts at 0ms with no observe delay,
+// opens at minBid, and counters by strictly +1 coin so it never overpays by a single coin.
+func inchwormProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.68
+	v.MaxBidProfitShare = 0.54
+	v.MaxBidBalanceFraction = 0.38
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+
+	return Profile{
+		Name:        "inchworm",
+		Description: "Strict +1 penny-pincher: 0ms observe delay, opens at minBid, counters by exact +1 to pay true second-price + 1 on every win.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   -1, // Instant 0ms start to maximize +1 cycles per round
+			Selectivity:           0.85,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.35,
+			TopSnipeRank:          2,
+			BidStyle:              bidding.BidStyleIncremental,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.30,
+			QueuePremium:         2,
+			MaxAdaptiveBump:      6,
+		},
+	}
+}
+
+// sharkProfile stays completely silent until the final buzzer window (~1.5s), giving rivals
+// zero price signal, then strikes sharply (35% of remaining headroom) to steal rounds cleanly.
+func sharkProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.68
+	v.MaxBidProfitShare = 0.56
+	v.MaxBidBalanceFraction = 0.40
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+	v.MultiZoneBonus = 1.10
+
+	return Profile{
+		Name:        "shark",
+		Description: "Last-second ambush striker: silent for ~80% of each round, then strikes sharply inside the final ~1.5s buzzer window.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			Selectivity:           0.82,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.30,
+			TopSnipeRank:          3,
+			BidStyle:              bidding.BidStyleAmbush,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.32,
+			QueuePremium:         3,
+			MaxAdaptiveBump:      6,
+		},
+	}
+}
+
+// shillProfile is an immediate 0ms pace-setter & rival budget drainer: contests almost every
+// profitable store fast up to a strict 44% ROI ceiling (no top-snipe overpay) to force aggressive
+// rivals to burn cash early while winning any uncontested store at high ROI.
+func shillProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.65
+	v.MaxBidProfitShare = 0.44
+	v.MaxBidBalanceFraction = 0.34
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+
+	return Profile{
+		Name:        "shill",
+		Description: "0ms pace-setter & budget drainer: opens fast at 48% of cap on profitable stores to drain rival cash early, hard-stops at 44% ROI.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   -1, // Instant 0ms pace-setting bid
+			OpeningBidFraction:    0.48,
+			RebidStepFraction:     0.30,
+			Selectivity:           0.35,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.40,
+			TopSnipeRank:          -1, // Never overpay past disciplined 44% ROI cap
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.30,
+			QueuePremium:         2,
+			MaxAdaptiveBump:      6,
+		},
+	}
+}
+
+// patientProfile uses a dynamic auction-progress wave curve: stingy 0.72x cap during the noisy
+// first 35% of rounds, normal 1.0x mid-auction, and a 1.15x late-auction surge once rivals have
+// exhausted their slots and cash (always preserving working capital and positive profit).
+func patientProfile() Profile {
+	v := valuation.DefaultParams()
+	v.MarginDiscount = 0.68
+	v.MaxBidProfitShare = 0.50
+	v.MaxBidBalanceFraction = 0.36
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
+	v.MultiZoneBonus = 1.08
+
+	return Profile{
+		Name:        "patient",
+		Description: "Dynamic late-wave bidder: stingy 0.72x cap in first 35% of auction, 1.0x mid-auction, 1.15x late surge once rivals fill up.",
+		Valuation:   v,
+		Bidding: bidding.Config{
+			InitialObserveDelay:   1500 * time.Millisecond,
+			OpeningBidFraction:    0.18,
+			RebidStepFraction:     0.18,
+			Selectivity:           0.85,
+			AvoidDNQ:              true,
+			BargainWindowFraction: 0.40,
+			TopSnipeRank:          1,
+			BidStyle:              bidding.BidStyleLateWave,
+		},
+		Trading: trading.Config{
+			SafetyBufferFraction: 0.32,
+			QueuePremium:         2,
+			MaxAdaptiveBump:      6,
 		},
 	}
 }

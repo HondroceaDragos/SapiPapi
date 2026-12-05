@@ -31,6 +31,16 @@ const (
 	defaultMinRebidFraction    = 0.02                    // Minimum rebid step = 2% of maxBid to prevent +1 server spam
 	defaultSelectivity         = 0.90                    // Weight on future opportunity cost & top-tier rank gate
 	defaultTopSnipeRank        = 2                       // Top-N unclosed outposts eligible for end-of-round +1 maxBid override
+	defaultProxyJumpFraction   = 0.88                    // Proxy-style immediate deterrence jump as fraction of maxBid
+)
+
+// BidStyle selects the structural auction bidding algorithm used by Bidder.
+const (
+	BidStyleStandard    = ""            // Observe -> profit-scaled opening -> geometric rebid steps
+	BidStyleProxy       = "proxy"       // Immediate deterrence jump to ProxyJumpFraction of maxBid
+	BidStyleIncremental = "incremental" // Strict +1 minimum increment (Vickrey penny-pincher)
+	BidStyleAmbush      = "ambush"      // Silent until final AmbushWindow before round close, then sharp strike
+	BidStyleLateWave    = "late-wave"   // Dynamic progress curve: stingy early, normal mid-auction, 1.15x surge late
 )
 
 var bidTooLowPattern = regexp.MustCompile(`current high bid of (\d+)`)
@@ -81,6 +91,13 @@ type Config struct {
 	// TopSnipeWindow is how close to round close the top-N +1 snipe triggers.
 	// Defaults to max(900ms, bidCooldown + 350ms), clamped to <= roundDuration/3.
 	TopSnipeWindow time.Duration
+	// BidStyle selects the structural auction bidding mechanic (""=standard, "proxy", "incremental", "ambush", "late-wave").
+	BidStyle string
+	// ProxyJumpFraction sets the opening jump bid fraction of maxBid when BidStyle=="proxy" (default 0.88).
+	ProxyJumpFraction float64
+	// AmbushWindow sets how close to round end BidStyle=="ambush" wakes up and strikes
+	// (defaults to max(1500ms, cooldown*2 + 350ms), clamped to <= roundDuration/2).
+	AmbushWindow time.Duration
 	// OnGameReset is optionally invoked if POST /auction/bid returns 409 GAME_RESET.
 	OnGameReset func(ctx context.Context)
 	// Metrics optionally records bid decision, ranking, and HTTP latencies.
@@ -122,6 +139,9 @@ func (c Config) normalized() Config {
 		c.TopSnipeRank = defaultTopSnipeRank
 	} else if c.TopSnipeRank < 0 {
 		c.TopSnipeRank = 0
+	}
+	if c.ProxyJumpFraction <= 0 || c.ProxyJumpFraction > 1 {
+		c.ProxyJumpFraction = defaultProxyJumpFraction
 	}
 	return c
 }
@@ -385,6 +405,29 @@ func (b *Bidder) roundReadyAtLocked(snap world.Snapshot, round client.AuctionEve
 	if roundDur <= 0 {
 		roundDur = defaultRoundDuration
 	}
+	// In Ambush style, remain completely silent until the final AmbushWindow before round close.
+	if b.cfg.BidStyle == BidStyleAmbush && round.EndsAtEpochMs > 0 {
+		endsAt := time.UnixMilli(round.EndsAtEpochMs)
+		ambushWin := b.cfg.AmbushWindow
+		if ambushWin <= 0 {
+			cool := time.Duration(snap.AuctionSettings.BidCooldownMs) * time.Millisecond
+			if cool <= 0 {
+				cool = defaultFallbackCool
+			}
+			ambushWin = cool*2 + 350*time.Millisecond
+			if ambushWin < 1500*time.Millisecond {
+				ambushWin = 1500 * time.Millisecond
+			}
+		}
+		if maxWin := roundDur / 2; maxWin > 0 && ambushWin > maxWin {
+			ambushWin = maxWin
+		}
+		strikeAt := endsAt.Add(-ambushWin)
+		if strikeAt.After(now) {
+			return strikeAt
+		}
+		return now
+	}
 	// In SnipeMode, hold bids until the final SnipeWindowFraction of the round when endsAt is known.
 	if b.cfg.SnipeMode && round.EndsAtEpochMs > 0 {
 		endsAt := time.UnixMilli(round.EndsAtEpochMs)
@@ -588,6 +631,56 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 		baseProfitable := eval.Profitable
 		baseMaxBid := eval.RecommendedMaxBid
 		maxBid := eval.RecommendedMaxBid
+		inLateWaveSurge := false
+
+		// Late-wave dynamic progress curve: conserve cash in the noisy early rounds (0.72x cap),
+		// bid normally mid-auction (1.0x), and surge up to 1.15x late once rivals are filled/drained
+		// (always strictly preserving working capital and positive RiskAdjustedProfit).
+		if b.cfg.BidStyle == BidStyleLateWave && len(allRanked) > 0 && eval.Valuation.RiskAdjustedProfit > 0 {
+			closedCount := len(allRanked) - len(unclosedValuations)
+			progress := float64(closedCount) / float64(len(allRanked))
+			waveMult := 1.0
+			switch {
+			case progress < 0.35:
+				waveMult = 0.72
+			case progress >= 0.70:
+				waveMult = 1.15
+			}
+			if waveMult != 1.0 && baseMaxBid > 0 {
+				waveCap := int64(math.Floor(float64(baseMaxBid) * waveMult))
+				cashCap := adjSnap.Balance - eval.RequiredWorkingCapital
+				if cashCap < waveCap {
+					waveCap = cashCap
+				}
+				profitLim := int64(math.Floor(eval.Valuation.RiskAdjustedProfit)) - 1
+				if profitLim < waveCap {
+					waveCap = profitLim
+				}
+				if snap.AuctionSettings.MaxBid > 0 && snap.AuctionSettings.MaxBid < waveCap {
+					waveCap = snap.AuctionSettings.MaxBid
+				}
+				if waveCap < 0 {
+					waveCap = 0
+				}
+				if waveMult < 1.0 {
+					maxBid = waveCap
+					eval.RecommendedMaxBid = maxBid
+					if eval.Profitable && nextMinBid > maxBid {
+						eval.Profitable = false
+						eval.Reason = fmt.Sprintf("late-wave early restraint (%.0f%% closed, cap %d < bid %d)", progress*100, maxBid, nextMinBid)
+					}
+				} else if waveCap > maxBid {
+					maxBid = waveCap
+					eval.RecommendedMaxBid = maxBid
+					inLateWaveSurge = true
+					if !eval.Profitable && nextMinBid <= maxBid && nextMinBid >= minBid && adjSnap.Balance-nextMinBid >= eval.RequiredWorkingCapital {
+						eval.Profitable = true
+						eval.Reason = fmt.Sprintf("late-wave surge (%.0f%% closed, expanded cap %d)", progress*100, maxBid)
+					}
+				}
+			}
+		}
+
 		rank := rankByName[round.StoreName]
 		unclosedRank := unclosedRankByName[round.StoreName]
 		oppCost := b.computeOpportunityCost(unclosedValuations, round.StoreName, slotsLeft, effectiveOwned, activeCompetitors, rivalSlotsLeft, priceRatio)
@@ -699,10 +792,11 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 		}
 
 		// Top-N end-of-round +1 snipe: if this outpost is in the top TopSnipeRank (default top 2)
-		// at the end of the round timer, override normal maxBid caps and bid effectiveHigh + 1
-		// (still requiring working capital and positive RiskAdjustedProfit).
+		// and normal maxBid/opportunity-cost caps rejected it, override normal maxBid caps at the
+		// end of the round timer and bid effectiveHigh + 1 (still requiring working capital and
+		// positive RiskAdjustedProfit).
 		inTopSnipe := false
-		if b.cfg.TopSnipeRank > 0 && unclosedRank >= 1 && unclosedRank <= b.cfg.TopSnipeRank &&
+		if !eval.Profitable && b.cfg.TopSnipeRank > 0 && unclosedRank >= 1 && unclosedRank <= b.cfg.TopSnipeRank &&
 			round.EndsAtEpochMs > 0 && eval.Valuation.RiskAdjustedProfit > 0 {
 			snipeCap := int64(math.Floor(eval.Valuation.RiskAdjustedProfit)) - 1
 			cashCap := adjSnap.Balance - eval.RequiredWorkingCapital
@@ -757,7 +851,7 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 		if bidAmount != nextMinBid {
 			finalEval = b.estimator.EvaluateBid(adjSnap, round.StoreName, bidAmount)
 			finalEval.RecommendedMaxBid = maxBid
-			if avoidDNQMode {
+			if avoidDNQMode || (inLateWaveSurge && bidAmount <= maxBid && adjSnap.Balance-bidAmount >= eval.RequiredWorkingCapital) {
 				finalEval.Profitable = true
 				finalEval.Reason = eval.Reason
 			} else if !finalEval.Profitable || bidAmount > maxBid {
@@ -905,6 +999,82 @@ func priorPriceRatio(activeCompetitors, rivalSlotsLeft, unclosedCount int) float
 // - Rebid (effectiveHigh > 0): geometric step of remaining headroom (at least MinRebidFraction*maxBid)
 //   so bidding converges to maxBid in a few clean steps instead of spamming +1 requests.
 func (b *Bidder) chooseBidAmount(effectiveHigh, minBid, maxBid int64, activeCompetitors, rivalSlotsLeft int) int64 {
+	// Strict +1 incremental penny-pincher: open at minBid (or tiny probe) and counter by exactly +1.
+	if b.cfg.BidStyle == BidStyleIncremental {
+		if effectiveHigh <= 0 {
+			if minBid <= maxBid {
+				return minBid
+			}
+			return maxBid
+		}
+		next := effectiveHigh + 1
+		if next < minBid {
+			next = minBid
+		}
+		if next > maxBid {
+			return maxBid
+		}
+		return next
+	}
+
+	// Proxy deterrence jump-bidder: leap straight to ProxyJumpFraction of maxBid on open when
+	// rivals are active, and push 65% of remaining headroom on rebids to end wars quickly.
+	if b.cfg.BidStyle == BidStyleProxy {
+		if effectiveHigh <= 0 {
+			if activeCompetitors <= 0 || rivalSlotsLeft <= 0 {
+				if minBid <= maxBid {
+					return minBid
+				}
+				return maxBid
+			}
+			jump := int64(math.Round(float64(maxBid) * b.cfg.ProxyJumpFraction))
+			if jump < minBid {
+				jump = minBid
+			}
+			if jump > maxBid {
+				jump = maxBid
+			}
+			return jump
+		}
+		headroom := maxBid - effectiveHigh
+		if headroom <= 1 {
+			return effectiveHigh + 1
+		}
+		step := int64(math.Floor(float64(headroom) * 0.65))
+		if step < 1 {
+			step = 1
+		}
+		bid := effectiveHigh + step
+		if bid > maxBid {
+			bid = maxBid
+		}
+		return bid
+	}
+
+	// Last-second ambush striker: bid minBid if nobody contested the round, otherwise leap 35% of
+	// remaining headroom in one sharp buzzer strike so competing +1/15% bidders cannot catch up.
+	if b.cfg.BidStyle == BidStyleAmbush {
+		if effectiveHigh <= 0 {
+			if minBid <= maxBid {
+				return minBid
+			}
+			return maxBid
+		}
+		headroom := maxBid - effectiveHigh
+		if headroom <= 1 {
+			return effectiveHigh + 1
+		}
+		step := int64(math.Floor(float64(headroom) * 0.35))
+		if step < 1 {
+			step = 1
+		}
+		bid := effectiveHigh + step
+		if bid > maxBid {
+			bid = maxBid
+		}
+		return bid
+	}
+
 	if effectiveHigh <= 0 {
 		if activeCompetitors <= 0 || rivalSlotsLeft <= 0 {
 			if minBid <= maxBid {

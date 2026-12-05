@@ -888,3 +888,211 @@ func TestRank3DoesNotOverrideMaxBidOnEndOfRoundSnipe(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestProxyBidStyleJumpsDirectlyNearMaxBid(t *testing.T) {
+	st := buildTestWorld(100000, 2, 15)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	placer := newFakePlacer(nil)
+
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         -1,
+		BidStyle:            BidStyleProxy,
+		ProxyJumpFraction:   0.88,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	val, _ := est.ValueOutpost(st.Snapshot(), "Malachite Salt Shop")
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        50,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: 0,
+			EndsAtEpochMs:  time.Now().Add(8 * time.Second).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case bid := <-placer.bidCh:
+		expected := int64(float64(val.MaxProfitableBid) * 0.88)
+		if bid.amount < expected-5 || bid.amount > val.MaxProfitableBid {
+			t.Fatalf("expected proxy jump bid near %d (88%% of %d), got %d", expected, val.MaxProfitableBid, bid.amount)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for proxy jump bid")
+	}
+}
+
+func TestIncrementalBidStyleBidsStrictPlusOne(t *testing.T) {
+	st := buildTestWorld(100000, 2, 15)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	placer := newFakePlacer(nil)
+
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         -1,
+		BidStyle:            BidStyleIncremental,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        51,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: 12000,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(8 * time.Second).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case bid := <-placer.bidCh:
+		if bid.amount != 12001 {
+			t.Fatalf("expected strict +1 incremental bid of 12001, got %d", bid.amount)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for incremental bid")
+	}
+}
+
+func TestAmbushBidStyleWaitsForFinalWindowThenStrikes(t *testing.T) {
+	st := buildTestWorld(100000, 2, 15)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	placer := newFakePlacer(nil)
+
+	b := New(Config{
+		CooldownBuffer: 2 * time.Millisecond,
+		Selectivity:    -1,
+		BidStyle:       BidStyleAmbush,
+		AmbushWindow:   120 * time.Millisecond,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        52,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: 10000,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(200 * time.Millisecond).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case early := <-placer.bidCh:
+		t.Fatalf("expected ambush bidder to stay silent until final 120ms, got early bid %+v", early)
+	case <-time.After(45 * time.Millisecond):
+	}
+
+	select {
+	case bid := <-placer.bidCh:
+		// 35% of headroom (35000 - 10000 = 25000 -> +8750 => 18750).
+		if bid.amount <= 15000 || bid.amount > 35000 {
+			t.Fatalf("expected sharp ambush strike well above 10000 (around 18750), got %d", bid.amount)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for ambush strike")
+	}
+}
+
+func TestLateWaveBidStyleRestrainsEarlyAndSurgesLate(t *testing.T) {
+	est := valuation.NewEstimator(valuation.DefaultParams())
+
+	// Early auction (0/12 closed = 0% progress): 0.72x cap should reject a bid at 0.85 * baseMaxBid.
+	stEarly := buildLargerMapWorld(true, 8)
+	val, _ := est.ValueOutpost(stEarly.Snapshot(), "Malachite Salt Shop")
+	earlyTestBid := int64(float64(val.MaxProfitableBid) * 0.85)
+
+	placerEarly := newFakePlacer(nil)
+	bEarly := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         -1,
+		TopSnipeRank:        -1,
+		BidStyle:            BidStyleLateWave,
+	}, placerEarly, stEarly, est)
+	stEarly.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        60,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: earlyTestBid,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(8 * time.Second).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	if _, ready, _ := bEarly.pickBestReadyBid(stEarly.Snapshot(), time.Now()); ready {
+		t.Fatalf("expected late-wave bidder to pass early at bid %d (> 0.72x of maxBid %d)", earlyTestBid, val.MaxProfitableBid)
+	}
+
+	// Late auction (9/12 closed = 75% progress): 1.15x surge should allow bidding at 1.08 * baseMaxBid.
+	stLate := buildLargerMapWorld(true, 8)
+	for i, name := range []string{
+		"Gazelle Supply Counter", "Sandfire Exchange", "Ginger Salt Shop",
+		"Dustveil Trade Depot", "Cinder Night Market", "Heat Haze Provision House",
+		"Duneshade Trade Depot", "Creosote Dry Goods", "Aloe Water Market",
+	} {
+		stLate.ApplyEvent(client.Event{
+			Auction: &client.AuctionEvent{
+				RoundID:    int64(100 + i),
+				StoreName:  name,
+				Status:        client.AuctionStatusClosed,
+				WinOutcome:    client.WinOutcomeHighBidder,
+				CurrentLeader: fmt.Sprintf("Rival %d", (i%7)+1),
+			},
+		})
+	}
+	lateVal, _ := est.ValueOutpost(stLate.Snapshot(), "Malachite Salt Shop")
+	lateHighBid := int64(float64(lateVal.MaxProfitableBid) * 1.05)
+
+	placerLate := newFakePlacer(nil)
+	bLate := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         -1,
+		TopSnipeRank:        -1,
+		BidStyle:            BidStyleLateWave,
+	}, placerLate, stLate, est)
+	stLate.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        61,
+			StoreName:      "Malachite Salt Shop",
+			ShelfCapacity:  440,
+			CurrentHighBid: lateHighBid,
+			CurrentLeader:  "Rival 1",
+			EndsAtEpochMs:  time.Now().Add(8 * time.Second).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Sandsong Ridge", "Flint Ridge"},
+		},
+	})
+	dec, ready, _ := bLate.pickBestReadyBid(stLate.Snapshot(), time.Now())
+	if !ready || dec.BidAmount <= lateHighBid {
+		t.Fatalf("expected late-wave bidder to surge at 75%% auction progress above %d (baseMaxBid=%d), got ready=%v dec=%+v",
+			lateHighBid, lateVal.MaxProfitableBid, ready, dec)
+	}
+}
