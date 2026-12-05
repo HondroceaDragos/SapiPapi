@@ -649,6 +649,20 @@ func (t *Trader) manageContracts(
 	availableCash := snap.Balance + refundedCash
 	invByStore := inventoryMap(snap)
 
+	type storeOrderPlan struct {
+		store     world.Outpost
+		neededQty int
+		estCost   int64
+	}
+	baseWholesalePrice := suppliers[0].PricePerUnit + bumps[suppliers[0].ID]
+	if baseWholesalePrice < 1 {
+		baseWholesalePrice = 1
+	}
+	minOneUnitCost := baseWholesalePrice * int64(duration)
+
+	plans := make([]storeOrderPlan, 0, len(stores))
+	var totalEstCost int64
+
 	for _, store := range stores {
 		if store.ID <= 0 || availableCash <= 0 {
 			continue
@@ -662,7 +676,7 @@ func (t *Trader) manageContracts(
 		}
 
 		// Estimate steady-state selling rate at unconstrained profit-optimal price.
-		baseWholesale := float64(suppliers[0].PricePerUnit + bumps[suppliers[0].ID])
+		baseWholesale := float64(baseWholesalePrice)
 		estEffCost := baseWholesale * float64(duration) / float64(deliveries)
 		pStar := (reservationPrice + estEffCost) / 2.0
 		if pStar >= reservationPrice {
@@ -733,15 +747,41 @@ func (t *Trader) manageContracts(
 			continue
 		}
 
+		estCost := int64(neededQty) * minOneUnitCost
+		plans = append(plans, storeOrderPlan{
+			store:     store,
+			neededQty: neededQty,
+			estCost:   estCost,
+		})
+		totalEstCost += estCost
+	}
+
+	remainingEstCost := totalEstCost
+	for idx, plan := range plans {
+		if availableCash <= 0 {
+			break
+		}
+		store := plan.store
+		storeCash := availableCash
+		// When starting cash is tight across multiple stores, allocate proportionally so every owned
+		// store launches with stock (higher clearing-price revenue & no empty-shelf rating penalty).
+		if totalEstCost > availableCash && remainingEstCost > 0 && idx < len(plans)-1 {
+			share := int64(math.Floor(float64(availableCash) * (float64(plan.estCost) / float64(remainingEstCost))))
+			if share >= minOneUnitCost {
+				storeCash = share
+			}
+		}
+		remainingEstCost -= plan.estCost
+
 		// Allocate neededQty across suppliers:
 		// Pass 1 uses cheapest suppliers with open capacity (adding any learned queue bump).
 		// Pass 2 (only if all drills are congested) bids competitively above listed+bump and splits
 		// large orders into smaller chunks so partial freed capacity activates immediately.
-		remainingToOrder := neededQty
+		remainingToOrder := plan.neededQty
 
 		// Pass 1: open capacity sorted by effective offer price.
 		for _, sup := range suppliers {
-			if remainingToOrder <= 0 || availableCash <= 0 {
+			if remainingToOrder <= 0 || storeCash <= 0 {
 				break
 			}
 			free := availCap[sup.ID]
@@ -767,7 +807,7 @@ func (t *Trader) manageContracts(
 			if !isContractProfitable(offeredPrice, usedDur, reservationPrice) {
 				continue
 			}
-			qty = capQtyByCash(qty, offeredPrice, usedDur, availableCash)
+			qty = capQtyByCash(qty, offeredPrice, usedDur, storeCash)
 			if qty <= 0 {
 				continue
 			}
@@ -779,15 +819,16 @@ func (t *Trader) manageContracts(
 				chunks = splitOrderChunks(qty, maxInt(40, sup.CapacityPerTick/8), 3)
 			}
 			for _, chunkQty := range chunks {
-				if availableCash <= 0 {
+				if storeCash <= 0 {
 					break
 				}
-				chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, availableCash)
+				chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, storeCash)
 				if chunkQty <= 0 {
 					break
 				}
-				if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+				if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, storeCash); ok {
 					cost := offeredPrice * int64(actualQty) * int64(actualDur)
+					storeCash -= cost
 					availableCash -= cost
 					availCap[sup.ID] -= actualQty
 					remainingToOrder -= actualQty
@@ -801,9 +842,9 @@ func (t *Trader) manageContracts(
 
 		// Pass 2: if suppliers are congested and we still have uncovered need, outbid listed-price
 		// rivals and split into smaller chunks so activation succeeds as soon as capacity frees up.
-		if remainingToOrder > 0 && availableCash > 0 {
+		if remainingToOrder > 0 && storeCash > 0 {
 			for _, sup := range suppliers {
-				if remainingToOrder <= 0 || availableCash <= 0 {
+				if remainingToOrder <= 0 || storeCash <= 0 {
 					break
 				}
 				if sup.CapacityPerTick <= 0 {
@@ -825,21 +866,22 @@ func (t *Trader) manageContracts(
 				if !isContractProfitable(offeredPrice, usedDur, reservationPrice) {
 					continue
 				}
-				qty = capQtyByCash(qty, offeredPrice, usedDur, availableCash)
+				qty = capQtyByCash(qty, offeredPrice, usedDur, storeCash)
 				if qty <= 0 {
 					continue
 				}
 				chunks := splitOrderChunks(qty, maxInt(40, sup.CapacityPerTick/8), 3)
 				for _, chunkQty := range chunks {
-					if availableCash <= 0 {
+					if storeCash <= 0 {
 						break
 					}
-					chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, availableCash)
+					chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, storeCash)
 					if chunkQty <= 0 {
 						break
 					}
-					if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+					if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, storeCash); ok {
 						cost := offeredPrice * int64(actualQty) * int64(actualDur)
+						storeCash -= cost
 						availableCash -= cost
 						remainingToOrder -= actualQty
 						submitted++
