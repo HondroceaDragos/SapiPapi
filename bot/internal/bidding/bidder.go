@@ -467,7 +467,30 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 		adjSnap.Balance = 0
 	}
 
-	avoidDNQMode := b.cfg.AvoidDNQ && effectiveOwned == 0 && len(unclosedValuations) <= 2
+	rivals := snap.Rivals()
+	storelessRivals := 0
+	for _, r := range rivals {
+		if r.StillInMarket && r.OwnedStores == 0 {
+			storelessRivals++
+		}
+	}
+	avoidDNQThreshold := storelessRivals + 2
+	if avoidDNQThreshold < 2 {
+		avoidDNQThreshold = 2
+	}
+	avoidDNQMode := b.cfg.AvoidDNQ && effectiveOwned == 0 && len(unclosedValuations) <= avoidDNQThreshold
+
+	roundDur := time.Duration(snap.AuctionSettings.RoundDurationSeconds) * time.Second
+	if roundDur <= 0 {
+		roundDur = defaultRoundDuration
+	}
+	bargainWindow := time.Duration(float64(roundDur) * 0.35)
+	if bargainWindow < 1200*time.Millisecond {
+		bargainWindow = 1200 * time.Millisecond
+	}
+	if bargainWindow > roundDur/2 {
+		bargainWindow = roundDur / 2
+	}
 
 	minBid := snap.AuctionSettings.MinBid
 	if minBid <= 0 {
@@ -507,14 +530,54 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 		}
 
 		eval := b.estimator.EvaluateBid(adjSnap, round.StoreName, nextMinBid)
+		baseProfitable := eval.Profitable
+		baseMaxBid := eval.RecommendedMaxBid
 		maxBid := eval.RecommendedMaxBid
 		rank := rankByName[round.StoreName]
 		unclosedRank := unclosedRankByName[round.StoreName]
-		oppCost := b.computeOpportunityCost(unclosedValuations, round.StoreName, slotsLeft, priceRatio)
+		oppCost := b.computeOpportunityCost(unclosedValuations, round.StoreName, slotsLeft, effectiveOwned, activeCompetitors, rivalSlotsLeft, priceRatio)
 
-		if eval.Profitable && !avoidDNQMode && b.cfg.Selectivity > 0 {
-			if len(unclosedValuations) > slotsLeft*3 && unclosedRank > 0 {
+		// Detect closing bargain window: if a profitable store still has 0 bids in the final ~35%
+		// of its round, snipe it cheaply instead of letting profitable outposts close with NO_BIDS.
+		inClosingBargain := false
+		if baseProfitable && effectiveHigh == 0 && round.EndsAtEpochMs > 0 {
+			endsAt := time.UnixMilli(round.EndsAtEpochMs)
+			timeLeft := endsAt.Sub(now)
+			if timeLeft > 0 && timeLeft <= bargainWindow {
+				inClosingBargain = true
+			} else if timeLeft > bargainWindow {
+				waitToBargain := timeLeft - bargainWindow
+				if earliestWait == 0 || waitToBargain < earliestWait {
+					earliestWait = waitToBargain
+				}
+			}
+		}
+
+		if eval.Profitable && !avoidDNQMode && !inClosingBargain && b.cfg.Selectivity > 0 {
+			totalDemandForFirst := storelessRivals
+			if effectiveOwned == 0 {
+				totalDemandForFirst++
+			}
+			// Competition-aware rank gate: scale allowed rank with total remaining market slot demand
+			// so 20 bots don't all fight over only the top ~23% while leaving profitable stores unsold.
+			if len(unclosedValuations) > slotsLeft*3 && len(unclosedValuations) > totalDemandForFirst+2 && unclosedRank > 0 {
 				maxAllowedRank := int(math.Ceil(float64(len(unclosedValuations)) * (1.0 - b.cfg.Selectivity*0.85)))
+				compFloor := slotsLeft + int(math.Ceil(float64(rivalSlotsLeft)*0.75))
+				if effectiveOwned == 0 && totalDemandForFirst+slotsLeft > compFloor {
+					compFloor = totalDemandForFirst + slotsLeft
+				}
+				if compFloor > maxAllowedRank {
+					maxAllowedRank = compFloor
+				}
+				// Even in crowded markets, keep the very worst bottom-tail stores gated early on
+				// (they will still be sniped for minBid in the closing bargain window if uncontested).
+				maxGateCap := len(unclosedValuations) - 2
+				if maxGateCap < slotsLeft {
+					maxGateCap = slotsLeft
+				}
+				if maxAllowedRank > maxGateCap {
+					maxAllowedRank = maxGateCap
+				}
 				if maxAllowedRank < slotsLeft {
 					maxAllowedRank = slotsLeft
 				}
@@ -550,6 +613,11 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 					)
 				}
 			}
+		} else if inClosingBargain {
+			maxBid = baseMaxBid
+			oppCost = 0
+			eval.RecommendedMaxBid = maxBid
+			eval.Reason = fmt.Sprintf("closing bargain snipe (0 bids near round close; rank %d/%d, maxBid %d)", rank, len(allRanked), maxBid)
 		}
 
 		if !eval.Profitable && avoidDNQMode && eval.Valuation.RiskAdjustedProfit > 0 {
@@ -580,7 +648,13 @@ func (b *Bidder) pickBestReadyBid(snap world.Snapshot, now time.Time) (Decision,
 			continue
 		}
 
-		bidAmount := b.chooseBidAmount(effectiveHigh, minBid, maxBid, activeCompetitors, rivalSlotsLeft)
+		var bidAmount int64
+		if inClosingBargain && effectiveHigh == 0 {
+			// Snipe uncontested rounds at minBid instead of bidding up against nobody.
+			bidAmount = minBid
+		} else {
+			bidAmount = b.chooseBidAmount(effectiveHigh, minBid, maxBid, activeCompetitors, rivalSlotsLeft)
+		}
 		if bidAmount < nextMinBid || bidAmount > maxBid {
 			continue
 		}
@@ -638,6 +712,9 @@ func (b *Bidder) computeOpportunityCost(
 	unclosed []valuation.OutpostValuation,
 	storeName string,
 	slotsLeft int,
+	effectiveOwned int,
+	activeCompetitors int,
+	rivalSlotsLeft int,
 	priceRatio float64,
 ) int64 {
 	if b.cfg.Selectivity <= 0 || slotsLeft <= 0 {
@@ -663,7 +740,15 @@ func (b *Bidder) computeOpportunityCost(
 	}
 
 	sort.Slice(futureSurpluses, func(i, j int) bool { return futureSurpluses[i] > futureSurpluses[j] })
-	benchmarkSurplus := futureSurpluses[slotsLeft-1]
+
+	// Account for active rivals also claiming top future outposts so we benchmark against a
+	// realistically attainable future rank instead of assuming we win the #slotsLeft store.
+	expectedRivalClaims := activeCompetitors / 2
+	benchIdx := slotsLeft - 1 + expectedRivalClaims
+	if benchIdx >= len(futureSurpluses) {
+		benchIdx = len(futureSurpluses) - 1
+	}
+	benchmarkSurplus := futureSurpluses[benchIdx]
 
 	excess := len(futureSurpluses) - slotsLeft + 1
 	scale := float64(slotsLeft * 3)
@@ -671,6 +756,18 @@ func (b *Bidder) computeOpportunityCost(
 		scale = 3
 	}
 	patience := math.Min(1.0, float64(excess)/scale) * b.cfg.Selectivity
+
+	// Scale patience down when market demand (our slots + rival slots) exceeds remaining stores!
+	totalMarketSlots := slotsLeft + rivalSlotsLeft
+	if totalMarketSlots > 0 && len(futureSurpluses) < totalMarketSlots {
+		supplyRatio := float64(len(futureSurpluses)) / float64(totalMarketSlots)
+		patience *= supplyRatio * 0.55
+	}
+	// If we still own 0 stores in a crowded market, be substantially less willing to pass.
+	if effectiveOwned == 0 && activeCompetitors > 0 && len(futureSurpluses) <= activeCompetitors*2 {
+		patience *= 0.50
+	}
+
 	return int64(math.Floor(benchmarkSurplus * patience))
 }
 

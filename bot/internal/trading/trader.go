@@ -25,6 +25,7 @@ const (
 	defaultSafetyBufferFraction = 0.30 // Keep ~30% of one tick's sales as shelf buffer
 	defaultQueuePremium         = int64(2)
 	defaultMaxPrice             = int64(1_000_000)
+	maxAdaptiveSupplierBump     = int64(6)
 )
 
 // API abstracts the GameClient methods used by Trader for easy unit testing.
@@ -82,6 +83,8 @@ type Trader struct {
 	lastHandledTick      int64
 	pendingQtyTick       int64
 	pendingQtyStore      map[int64]int
+	supplierBump         map[int64]int64 // supplierID -> adaptive offeredPrice premium learned from QUEUED stalls
+	seenStalledContract  map[int64]bool  // contractID -> already incremented supplierBump for this stall
 	learnedMaxDuration   int
 	exceededPlayingTicks bool
 }
@@ -89,14 +92,16 @@ type Trader struct {
 // New creates a Trader wired to api, world state, and valuation estimator.
 func New(cfg Config, api API, worldState *world.State, estimator *valuation.Estimator) *Trader {
 	return &Trader{
-		cfg:             cfg.normalized(),
-		api:             api,
-		world:           worldState,
-		estimator:       estimator,
-		stores:          make(map[int64]*storeTracker),
-		lastHandledTick: -1,
-		pendingQtyTick:  -1,
-		pendingQtyStore: make(map[int64]int),
+		cfg:                 cfg.normalized(),
+		api:                 api,
+		world:               worldState,
+		estimator:           estimator,
+		stores:              make(map[int64]*storeTracker),
+		lastHandledTick:     -1,
+		pendingQtyTick:      -1,
+		pendingQtyStore:     make(map[int64]int),
+		supplierBump:        make(map[int64]int64),
+		seenStalledContract: make(map[int64]bool),
 	}
 }
 
@@ -108,6 +113,8 @@ func (t *Trader) Reset() {
 	t.lastHandledTick = -1
 	t.pendingQtyTick = -1
 	clear(t.pendingQtyStore)
+	clear(t.supplierBump)
+	clear(t.seenStalledContract)
 	t.learnedMaxDuration = 0
 	t.exceededPlayingTicks = false
 }
@@ -188,9 +195,12 @@ func (t *Trader) OnTick(ctx context.Context) {
 	supDur := time.Since(supStart)
 	t.cfg.Metrics.Record("suppliers_fetch", supDur)
 
-	// 1. Cancel any QUEUED contracts that are stuck or about to expire with 0% refund.
+	// 0. Update adaptive per-supplier queue premiums from observed QUEUED stalls and ACTIVE activations.
+	t.updateSupplierQueueFeedback(snap)
+
+	// 1. Cancel QUEUED contracts only when about to expire (0 deliveries left) or strictly below 80% refund break-even.
 	cancelStart := time.Now()
-	cancelledCount := t.cancelStuckQueuedContracts(ctx, snap)
+	cancelledIDs, refundedCash := t.cancelUnprofitableQueuedContracts(ctx, snap)
 	cancelDur := time.Since(cancelStart)
 	t.cfg.Metrics.Record("cancel_queued", cancelDur)
 
@@ -200,9 +210,10 @@ func (t *Trader) OnTick(ctx context.Context) {
 	priceDur := time.Since(priceStart)
 	t.cfg.Metrics.Record("pricing_tick", priceDur)
 
-	// 3. Submit supplier contracts for stores needing stock on tick+2 onward.
+	// 3. Submit supplier contracts for stores needing stock on tick+2 onward, immediately excluding
+	//    any contracts cancelled above and crediting their 80% refund so zero ticks are wasted.
 	contractStart := time.Now()
-	contractsSubmitted := t.manageContracts(ctx, snap, owned)
+	contractsSubmitted := t.manageContracts(ctx, snap, owned, cancelledIDs, refundedCash)
 	contractDur := time.Since(contractStart)
 	t.cfg.Metrics.Record("contracts_tick", contractDur)
 
@@ -214,7 +225,7 @@ func (t *Trader) OnTick(ctx context.Context) {
 		"total", telemetry.FormatDuration(totalDur),
 		"suppliersFetch", telemetry.FormatDuration(supDur),
 		"cancel", telemetry.FormatDuration(cancelDur),
-		"cancelled", cancelledCount,
+		"cancelled", len(cancelledIDs),
 		"pricing", telemetry.FormatDuration(priceDur),
 		"pricesUpdated", pricesUpdated,
 		"contracts", telemetry.FormatDuration(contractDur),
@@ -222,40 +233,105 @@ func (t *Trader) OnTick(ctx context.Context) {
 	)
 }
 
-func (t *Trader) cancelStuckQueuedContracts(ctx context.Context, snap world.Snapshot) int {
-	cancelled := 0
+func (t *Trader) updateSupplierQueueFeedback(snap world.Snapshot) {
+	supByID := make(map[int64]client.Supplier, len(snap.Supply.Suppliers))
+	for _, s := range snap.Supply.Suppliers {
+		supByID[s.ID] = s
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, c := range snap.Contracts {
+		submittedTick := c.EndTick - int64(c.DurationTicks)
+		switch c.Status {
+		case client.ContractStatusQueued:
+			// Contract survived at least one queue tick without activating -> supplier is congested at this price.
+			if snap.Tick > submittedTick && !t.seenStalledContract[c.ContractID] {
+				t.seenStalledContract[c.ContractID] = true
+				if t.supplierBump[c.SupplierID] < maxAdaptiveSupplierBump {
+					t.supplierBump[c.SupplierID]++
+				}
+			}
+		case client.ContractStatusActive:
+			// Contract activated cleanly on its first eligible tick -> gently decay premium if drill isn't maxed out.
+			if c.StartTick != nil && *c.StartTick == snap.Tick && *c.StartTick == submittedTick+1 {
+				if bump := t.supplierBump[c.SupplierID]; bump > 0 {
+					sup, ok := supByID[c.SupplierID]
+					if !ok || sup.CapacityPerTick <= 0 || float64(sup.UsedCapacity)/float64(sup.CapacityPerTick) < 0.85 {
+						t.supplierBump[c.SupplierID] = bump - 1
+					}
+				}
+			}
+		}
+	}
+}
+
+func (t *Trader) cancelUnprofitableQueuedContracts(ctx context.Context, snap world.Snapshot) (map[int64]bool, int64) {
+	params := t.estimator.Params()
+	reservationPrice := params.DemandElasticityK * snap.Supply.AvgWholesale
+	wholesaleCost := t.estimator.EstimateWholesaleCost(snap)
+	dur := t.effectiveContractDuration(params)
+	effCost := wholesaleCost
+	if dur >= 2 {
+		effCost = wholesaleCost * float64(dur) / float64(dur-1)
+	}
+	defaultRetailPrice := (reservationPrice + effCost) / 2.0
+
+	cancelledIDs := make(map[int64]bool)
+	var refundedCash int64
+
 	for _, c := range snap.Contracts {
 		if c.Status != client.ContractStatusQueued {
 			continue
 		}
-		submittedTick := c.EndTick - int64(c.DurationTicks)
-		aboutToExpire := c.EndTick <= snap.Tick+1
-		stuckInQueue := snap.Tick-submittedTick >= 2
+		// Maximum deliveries left if this contract activates on the very next tick (tick+1):
+		// activating at tick+1 delivers on tick+2 .. endTick -> endTick - (tick + 1) deliveries.
+		dMax := int(c.EndTick - (snap.Tick + 1))
+		aboutToExpire := dMax <= 0
 
-		if !aboutToExpire && !stuckInQueue {
+		estRetail := defaultRetailPrice
+		t.mu.Lock()
+		if tr, ok := t.stores[c.StoreID]; ok && tr.lastSentPrice > 0 && float64(tr.lastSentPrice) < reservationPrice {
+			estRetail = float64(tr.lastSentPrice)
+		}
+		t.mu.Unlock()
+
+		// For a QUEUED contract, cancellation refunds 80% regardless of which tick you cancel on
+		// (up to endTick-1). Only cancel early when even best-case remaining deliveries earn less
+		// than the 80% refund!
+		bestCaseRevPerUnit := float64(dMax) * estRetail
+		cancelRefundPerUnit := 0.80 * float64(c.DurationTicks) * float64(c.OfferedPrice)
+		belowBreakEven := !aboutToExpire && estRetail > 0 && bestCaseRevPerUnit < cancelRefundPerUnit
+
+		if !aboutToExpire && !belowBreakEven {
 			continue
 		}
 
-		reason := "stuck in queue >=2 ticks"
+		reason := "best-case remaining deliveries below 80% cancel refund"
 		if aboutToExpire {
 			reason = "expiring next tick without activation (recover 80% refund)"
 		}
+		refund := (c.OfferedPrice * int64(c.QuantityPerTick) * int64(c.DurationTicks)) * 80 / 100
+
 		if t.cfg.DryRun {
 			slog.Info("dry-run: would cancel queued contract",
-				"contractId", c.ContractID, "supplier", c.SupplierName, "storeId", c.StoreID, "reason", reason)
-			cancelled++
+				"contractId", c.ContractID, "supplier", c.SupplierName, "storeId", c.StoreID, "dMax", dMax, "reason", reason)
+			cancelledIDs[c.ContractID] = true
+			refundedCash += refund
 			continue
 		}
 		if err := t.api.CancelContract(ctx, c.ContractID); err != nil {
-			slog.Warn("failed to cancel stuck queued contract",
+			slog.Warn("failed to cancel queued contract",
 				"contractId", c.ContractID, "err", err)
 			continue
 		}
-		cancelled++
-		slog.Info("cancelled stuck queued contract",
-			"contractId", c.ContractID, "supplier", c.SupplierName, "storeId", c.StoreID, "reason", reason)
+		cancelledIDs[c.ContractID] = true
+		refundedCash += refund
+		slog.Info("cancelled queued contract",
+			"contractId", c.ContractID, "supplier", c.SupplierName, "storeId", c.StoreID, "dMax", dMax, "estRefund", refund, "reason", reason)
 	}
-	return cancelled
+	return cancelledIDs, refundedCash
 }
 
 func (t *Trader) updateAllPrices(ctx context.Context, snap world.Snapshot, owned []world.Outpost) int {
@@ -427,7 +503,13 @@ func computeStorePrice(in priceInputs) (int64, string) {
 	return clampPrice(price), reason
 }
 
-func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned []world.Outpost) int {
+func (t *Trader) manageContracts(
+	ctx context.Context,
+	snap world.Snapshot,
+	owned []world.Outpost,
+	cancelledIDs map[int64]bool,
+	refundedCash int64,
+) int {
 	params := t.estimator.Params()
 	if len(snap.Supply.Suppliers) == 0 {
 		return 0
@@ -470,24 +552,43 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 		return stores[i].ID < stores[j].ID
 	})
 
-	// Local mutable supplier availability & cash across all contracts submitted this tick.
-	suppliers := append([]client.Supplier(nil), snap.Supply.Suppliers...)
-	sort.Slice(suppliers, func(i, j int) bool {
-		if suppliers[i].PricePerUnit != suppliers[j].PricePerUnit {
-			return suppliers[i].PricePerUnit < suppliers[j].PricePerUnit
-		}
-		return suppliers[i].ID < suppliers[j].ID
-	})
-	availCap := make(map[int64]int, len(suppliers))
-	for _, s := range suppliers {
+	// Snapshot adaptive queue bumps per supplier.
+	t.mu.Lock()
+	bumps := make(map[int64]int64, len(t.supplierBump))
+	for id, b := range t.supplierBump {
+		bumps[id] = b
+	}
+	t.mu.Unlock()
+
+	// Compute open capacity per supplier, subtracting any exposed queued demand so we avoid jammed drills.
+	availCap := make(map[int64]int, len(snap.Supply.Suppliers))
+	for _, s := range snap.Supply.Suppliers {
 		rem := s.CapacityPerTick - s.UsedCapacity
+		if s.QueuedQuantity != nil && *s.QueuedQuantity > 0 {
+			rem -= int(*s.QueuedQuantity)
+		}
 		if rem < 0 {
 			rem = 0
 		}
 		availCap[s.ID] = rem
 	}
 
-	availableCash := snap.Balance
+	// Sort suppliers by effective offer price (listed + learned queue bump) ascending,
+	// breaking ties in favor of suppliers with MORE open capacity so teams naturally spread out.
+	suppliers := append([]client.Supplier(nil), snap.Supply.Suppliers...)
+	sort.Slice(suppliers, func(i, j int) bool {
+		pi := suppliers[i].PricePerUnit + bumps[suppliers[i].ID]
+		pj := suppliers[j].PricePerUnit + bumps[suppliers[j].ID]
+		if pi != pj {
+			return pi < pj
+		}
+		if availCap[suppliers[i].ID] != availCap[suppliers[j].ID] {
+			return availCap[suppliers[i].ID] > availCap[suppliers[j].ID]
+		}
+		return suppliers[i].ID < suppliers[j].ID
+	})
+
+	availableCash := snap.Balance + refundedCash
 	invByStore := inventoryMap(snap)
 
 	for _, store := range stores {
@@ -503,7 +604,7 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 		}
 
 		// Estimate steady-state selling rate at unconstrained profit-optimal price.
-		baseWholesale := float64(suppliers[0].PricePerUnit)
+		baseWholesale := float64(suppliers[0].PricePerUnit + bumps[suppliers[0].ID])
 		estEffCost := baseWholesale * float64(duration) / float64(deliveries)
 		pStar := (reservationPrice + estEffCost) / 2.0
 		if pStar >= reservationPrice {
@@ -517,9 +618,9 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 			continue
 		}
 
-		// Measure existing contract pipeline for tick+2 (the first tick a new contract can deliver)
+		// Measure existing contract pipeline for tick+2 (excluding contracts cancelled this tick)
 		// and total remaining sellable units for the rest of the game (when game end is known).
-		activeAtT2, queuedAtT2, guaranteedRestOfGame := pipelineCoverage(snap, store.ID, snap.Tick, horizonEndTick)
+		activeAtT2, queuedAtT2, guaranteedRestOfGame := pipelineCoverage(snap, store.ID, snap.Tick, horizonEndTick, cancelledIDs)
 		t.mu.Lock()
 		pendingNow := t.pendingQtyStore[store.ID]
 		t.mu.Unlock()
@@ -574,11 +675,13 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 			continue
 		}
 
-		// Allocate neededQty across suppliers: Pass 1 uses cheapest suppliers with open capacity
-		// at their listed price; Pass 2 (only if congested) offers a small competitive premium.
+		// Allocate neededQty across suppliers:
+		// Pass 1 uses cheapest suppliers with open capacity (adding any learned queue bump).
+		// Pass 2 (only if all drills are congested) bids competitively above listed+bump and splits
+		// large orders into smaller chunks so partial freed capacity activates immediately.
 		remainingToOrder := neededQty
 
-		// Pass 1: cheapest open capacity at listed price.
+		// Pass 1: open capacity sorted by effective offer price.
 		for _, sup := range suppliers {
 			if remainingToOrder <= 0 || availableCash <= 0 {
 				break
@@ -594,7 +697,8 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 			if qty > sup.CapacityPerTick {
 				qty = sup.CapacityPerTick
 			}
-			offeredPrice := sup.PricePerUnit
+			bump := bumps[sup.ID]
+			offeredPrice := sup.PricePerUnit + bump
 			usedDur := t.effectiveContractDuration(params)
 			if knownEnd && usedDur > ticksRemaining {
 				usedDur = ticksRemaining
@@ -606,20 +710,36 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 			if qty <= 0 {
 				continue
 			}
-			if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, qty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
-				cost := offeredPrice * int64(actualQty) * int64(actualDur)
-				availableCash -= cost
-				availCap[sup.ID] -= actualQty
-				remainingToOrder -= actualQty
-				submitted++
-				t.mu.Lock()
-				t.pendingQtyStore[store.ID] += actualQty
-				t.mu.Unlock()
+
+			// Chunk large orders when a drill has prior congestion so all-or-nothing activation
+			// can still grab partial freed capacity.
+			chunks := []int{qty}
+			if bump > 0 && qty > 80 {
+				chunks = splitOrderChunks(qty, maxInt(40, sup.CapacityPerTick/8), 3)
+			}
+			for _, chunkQty := range chunks {
+				if availableCash <= 0 {
+					break
+				}
+				chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, availableCash)
+				if chunkQty <= 0 {
+					break
+				}
+				if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+					cost := offeredPrice * int64(actualQty) * int64(actualDur)
+					availableCash -= cost
+					availCap[sup.ID] -= actualQty
+					remainingToOrder -= actualQty
+					submitted++
+					t.mu.Lock()
+					t.pendingQtyStore[store.ID] += actualQty
+					t.mu.Unlock()
+				}
 			}
 		}
 
 		// Pass 2: if suppliers are congested and we still have uncovered need, outbid listed-price
-		// rivals by QueuePremium on the cheapest supplier with sufficient total capacity.
+		// rivals and split into smaller chunks so activation succeeds as soon as capacity frees up.
 		if remainingToOrder > 0 && availableCash > 0 {
 			for _, sup := range suppliers {
 				if remainingToOrder <= 0 || availableCash <= 0 {
@@ -632,7 +752,11 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 				if qty > sup.CapacityPerTick {
 					qty = sup.CapacityPerTick
 				}
-				offeredPrice := sup.PricePerUnit + t.cfg.QueuePremium
+				premium := t.cfg.QueuePremium
+				if bumps[sup.ID]+1 > premium {
+					premium = bumps[sup.ID] + 1
+				}
+				offeredPrice := sup.PricePerUnit + premium
 				usedDur := t.effectiveContractDuration(params)
 				if knownEnd && usedDur > ticksRemaining {
 					usedDur = ticksRemaining
@@ -644,14 +768,24 @@ func (t *Trader) manageContracts(ctx context.Context, snap world.Snapshot, owned
 				if qty <= 0 {
 					continue
 				}
-				if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, qty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
-					cost := offeredPrice * int64(actualQty) * int64(actualDur)
-					availableCash -= cost
-					remainingToOrder -= actualQty
-					submitted++
-					t.mu.Lock()
-					t.pendingQtyStore[store.ID] += actualQty
-					t.mu.Unlock()
+				chunks := splitOrderChunks(qty, maxInt(40, sup.CapacityPerTick/8), 3)
+				for _, chunkQty := range chunks {
+					if availableCash <= 0 {
+						break
+					}
+					chunkQty = capQtyByCash(chunkQty, offeredPrice, usedDur, availableCash)
+					if chunkQty <= 0 {
+						break
+					}
+					if actualQty, actualDur, ok := t.submitOrderWithAdapt(ctx, store, sup, chunkQty, offeredPrice, usedDur, reservationPrice, availableCash); ok {
+						cost := offeredPrice * int64(actualQty) * int64(actualDur)
+						availableCash -= cost
+						remainingToOrder -= actualQty
+						submitted++
+						t.mu.Lock()
+						t.pendingQtyStore[store.ID] += actualQty
+						t.mu.Unlock()
+					}
 				}
 			}
 		}
@@ -939,10 +1073,10 @@ func activeDeliveries(snap world.Snapshot, storeID, currentTick, horizonEndTick 
 
 // pipelineCoverage returns (active qty delivering at tick+2, queued qty eligible at tick+2,
 // total expected units delivered across active+queued contracts through horizonEndTick).
-// When horizonEndTick <= 0, no end-of-game cap is applied.
-func pipelineCoverage(snap world.Snapshot, storeID, currentTick, horizonEndTick int64) (activeAtT2, queuedAtT2, totalUnits int) {
+// When horizonEndTick <= 0, no end-of-game cap is applied. Any contract ID in excludedIDs is skipped.
+func pipelineCoverage(snap world.Snapshot, storeID, currentTick, horizonEndTick int64, excludedIDs map[int64]bool) (activeAtT2, queuedAtT2, totalUnits int) {
 	for _, c := range snap.Contracts {
-		if c.StoreID != storeID {
+		if c.StoreID != storeID || excludedIDs[c.ContractID] {
 			continue
 		}
 		lastTick := c.EndTick
@@ -967,6 +1101,38 @@ func pipelineCoverage(snap world.Snapshot, storeID, currentTick, horizonEndTick 
 		}
 	}
 	return activeAtT2, queuedAtT2, totalUnits
+}
+
+// splitOrderChunks splits qty into at most maxChunks roughly even pieces (each <= maxChunkQty
+// when possible) so all-or-nothing activation can grab partial freed supplier capacity.
+func splitOrderChunks(qty, maxChunkQty, maxChunks int) []int {
+	if qty <= 0 {
+		return nil
+	}
+	if maxChunkQty <= 0 || maxChunks <= 1 || qty <= maxChunkQty {
+		return []int{qty}
+	}
+	n := (qty + maxChunkQty - 1) / maxChunkQty
+	if n > maxChunks {
+		n = maxChunks
+	}
+	base := qty / n
+	rem := qty % n
+	chunks := make([]int, n)
+	for i := 0; i < n; i++ {
+		chunks[i] = base
+		if i < rem {
+			chunks[i]++
+		}
+	}
+	return chunks
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func isContractProfitable(offeredPrice int64, duration int, reservationPrice float64) bool {

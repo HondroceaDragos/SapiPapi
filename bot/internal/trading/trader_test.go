@@ -362,3 +362,85 @@ func TestAutoAdaptsMaxContractDurationOnServerRejection(t *testing.T) {
 		t.Fatalf("expected adapted contract duration 3, got %+v", api.contracts[0])
 	}
 }
+
+func TestBreakEvenCancelKeepsViableQueuedAndReordersSameTickWhenUnprofitable(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "Sup1", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 20, CapacityPerTick: 500},
+		{ID: 2, Name: "Sup2", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 21, CapacityPerTick: 500},
+	}
+	// avgWholesale=20.5 -> R=61.5, p*~43.5. 80% refund on 5-tick @ 20 = 80/unit.
+	// Contract submitted at tick 10 (endTick=15, duration=5).
+	// At tick 12: dMax = 15 - 13 = 2 deliveries -> 2*43.5 = 87 >= 80 -> MUST NOT cancel prematurely!
+	st := buildPlayingWorld(12, 50000, 100, 3.0, true, suppliers)
+	st.ApplyEvent(client.Event{
+		Contracts: &client.ContractsEvent{
+			Contracts: []client.ContractState{
+				{
+					ContractID: 500, SupplierID: 1, SupplierName: "Sup1", StoreID: 1,
+					QuantityPerTick: 80, OfferedPrice: 20, DurationTicks: 5, StartTick: nil, EndTick: 15,
+					Status: client.ContractStatusQueued,
+				},
+			},
+		},
+	})
+	api := newFakeAPI(suppliers)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	tr := New(Config{}, api, st, est)
+
+	tr.OnTick(context.Background())
+	if len(api.cancelled) != 0 {
+		t.Fatalf("expected viable queued contract (dMax=2) NOT to be cancelled at tick 12, got %v", api.cancelled)
+	}
+
+	// Advance to tick 13: dMax = 15 - 14 = 1 delivery -> 1*43.5 = 43.5 < 80 -> MUST cancel
+	// AND immediately submit a replacement on the SAME tick (with bumped price or open Sup2)!
+	st.ApplyEvent(client.Event{Tick: &client.TickEvent{Tick: 13, Phase: client.PhasePlaying}})
+	tr.OnTick(context.Background())
+
+	if len(api.cancelled) != 1 || api.cancelled[0] != 500 {
+		t.Fatalf("expected unprofitable queued contract 500 (dMax=1) to be cancelled at tick 13, got %v", api.cancelled)
+	}
+	if len(api.contracts) == 0 {
+		t.Fatalf("expected immediate same-tick replacement contract after cancel, got 0")
+	}
+	// Because Sup1 stalled, its effective offer bumped to 21, so replacement must offer >= 21.
+	if api.contracts[0].OfferedPrice < 21 {
+		t.Fatalf("expected bumped/alternate replacement offeredPrice >= 21 after Sup1 stall, got %+v", api.contracts[0])
+	}
+}
+
+func TestQueuedQuantityShiftsOrdersToOpenSupplier(t *testing.T) {
+	queued := int64(500)
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "JammedCheap", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 18, CapacityPerTick: 500, UsedCapacity: 0, QueuedQuantity: &queued},
+		{ID: 2, Name: "OpenNext", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 19, CapacityPerTick: 500, UsedCapacity: 0},
+	}
+	st := buildPlayingWorld(0, 60000, 0, 3.0, true, suppliers)
+	api := newFakeAPI(suppliers)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	New(Config{}, api, st, est).OnTick(context.Background())
+
+	if len(api.contracts) != 1 || api.contracts[0].SupplierID != 2 {
+		t.Fatalf("expected order to skip jammed Supplier 1 and go to open Supplier 2, got %+v", api.contracts)
+	}
+}
+
+func TestCongestedSuppliersSplitLargeOrderIntoChunks(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "FullSup", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 18, CapacityPerTick: 400, UsedCapacity: 400},
+	}
+	// 400 customers (monopoly) -> targetSalesPerTick ~ 170 -> Pass 2 on full supplier should split into chunks <= 50..60 (max 3 chunks).
+	st := buildPlayingWorld(2, 80000, 0, 3.0, false, suppliers)
+	api := newFakeAPI(suppliers)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	New(Config{QueuePremium: 2}, api, st, est).OnTick(context.Background())
+
+	if len(api.contracts) < 2 || len(api.contracts) > 3 {
+		t.Fatalf("expected congested large order to split into 2-3 chunks, got %d (%+v)", len(api.contracts), api.contracts)
+	}
+	for _, c := range api.contracts {
+		if c.OfferedPrice != 20 {
+			t.Fatalf("expected Pass 2 offeredPrice=20 (listed 18 + premium 2), got %+v", c)
+		}
+	}
+}

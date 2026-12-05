@@ -663,3 +663,127 @@ func TestHeuristicRelaxesWhenFewOutpostsRemain(t *testing.T) {
 		t.Fatalf("timed out waiting for late-auction bid on Duneshade")
 	}
 }
+
+func TestCrowded20PlayerAuctionBidsOnMidTierOutpost(t *testing.T) {
+	// 20 players (maxStores=3 -> 60 total slots) on a 40-outpost map:
+	// Mid-tier outpost (#20/40) must receive a bid instead of closing NO_BIDS.
+	st := world.New(&client.TeamInfo{TeamName: "Team Alpha", Balance: 100000})
+	zones := make([]client.ZoneSummary, 10)
+	mapZones := make([]client.MapZone, 10)
+	for z := 0; z < 10; z++ {
+		pop := 240 + z*25 // 240..465
+		name := fmt.Sprintf("Zone %02d", z+1)
+		zones[z] = client.ZoneSummary{ID: int64(z + 1), Name: name, Population: pop}
+		mapZones[z] = client.MapZone{Name: name, Population: pop}
+	}
+	stores := make([]client.StoreSummary, 40)
+	mapStores := make([]client.MapStore, 40)
+	for i := 0; i < 40; i++ {
+		name := fmt.Sprintf("Outpost %02d", i+1)
+		z := i % 10
+		capVal := 240 + z*25
+		zList := []string{zones[z].Name}
+		if i < 8 {
+			zList = append(zList, zones[(z+1)%10].Name) // top 8 are 2-zone hubs
+		}
+		stores[i] = client.StoreSummary{ID: int64(i + 1), Name: name, Rating: 3.0}
+		mapStores[i] = client.MapStore{Name: name, ShelfCapacity: capVal, Zones: zList}
+	}
+
+	st.ApplyGameState(&client.GameState{
+		Phase: client.PhaseAuction,
+		AuctionSettings: client.AuctionSettings{
+			StartingBalance:      100000,
+			RoundDurationSeconds: 8,
+			BidCooldownMs:        15,
+			MaxStoresPerTeam:     3,
+			MinBid:               1,
+			MaxBid:               1000000,
+		},
+		LobbyTeams: makeLobbyTeams(20),
+		Zones:      zones,
+		Stores:     stores,
+	})
+	st.ApplyGameMap(&client.GameMapBundle{
+		Data: &client.MapData{Zones: mapZones, Stores: mapStores},
+	})
+	st.ApplySuppliers([]client.Supplier{
+		{ID: 1, Name: "Sup1", PricePerUnit: 18, CapacityPerTick: 3000},
+		{ID: 2, Name: "Sup2", PricePerUnit: 22, CapacityPerTick: 3000},
+	})
+
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	placer := newFakePlacer(nil)
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         0.90,
+		AvoidDNQ:            true,
+	}, placer, st, est)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	// Mid-tier single-zone outpost (Zone 06, pop 365) opens with 0 bids.
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        20,
+			StoreName:      "Outpost 26",
+			ShelfCapacity:  365,
+			CurrentHighBid: 0,
+			EndsAtEpochMs:  time.Now().Add(7 * time.Second).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Zone 06"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case bid := <-placer.bidCh:
+		if bid.roundID != 20 || bid.amount < 1 {
+			t.Fatalf("expected bid on mid-tier outpost in crowded 20-player auction, got %+v", bid)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("expected bidder to bid on mid-tier outpost in 20-player auction, but it passed")
+	}
+}
+
+func TestClosingBargainSnipesUncontestedWeakOutpostAtMinBid(t *testing.T) {
+	st := buildLargerMapWorld(true, 8)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	placer := newFakePlacer(nil)
+
+	b := New(Config{
+		InitialObserveDelay: -1,
+		CooldownBuffer:      2 * time.Millisecond,
+		Selectivity:         0.90,
+	}, placer, st, est)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+
+	// Dead-last weak outpost Duneshade opens with 0 bids and only 1s remaining (< 35% of 10s round).
+	// Must snipe at minBid=1 instead of letting it expire NO_BIDS!
+	st.ApplyEvent(client.Event{
+		Auction: &client.AuctionEvent{
+			RoundID:        99,
+			StoreName:      "Duneshade Trade Depot",
+			ShelfCapacity:  220,
+			CurrentHighBid: 0,
+			EndsAtEpochMs:  time.Now().Add(1000 * time.Millisecond).UnixMilli(),
+			Status:         client.AuctionStatusOpen,
+			ZoneNames:      []string{"Aloe Refuge"},
+		},
+	})
+	b.Notify()
+
+	select {
+	case bid := <-placer.bidCh:
+		if bid.roundID != 99 || bid.amount != 1 {
+			t.Fatalf("expected closing bargain snipe at minBid=1 on round 99, got %+v", bid)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("expected closing bargain snipe on uncontested Duneshade, but got no bid")
+	}
+}
