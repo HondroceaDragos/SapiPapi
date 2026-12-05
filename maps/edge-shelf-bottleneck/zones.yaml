@@ -1,0 +1,51 @@
+zones:
+  - name: Titan Metropolis
+    population: 1400
+    stores:
+      - Titan Micro-Kiosk 1
+      - Titan Small Stall
+      - Titan Mega-Warehouse
+      - Atlas Grand Hub
+  - name: Colossus Flats
+    population: 1250
+    stores:
+      - Colossus Micro-Kiosk
+      - Colossus Mid Depot
+      - Colossus Mega-Warehouse
+      - Atlas Junction Kiosk
+  - name: Behemoth Basin
+    population: 1150
+    stores:
+      - Behemoth Micro-Kiosk
+      - Behemoth Mid Market
+      - Behemoth Grand Hall
+  - name: Goliath Ridge
+    population: 1050
+    stores:
+      - Goliath Kiosk
+      - Goliath Trade Post
+      - Goliath Bulk Silo
+  - name: Leviathan Reach
+    population: 950
+    stores:
+      - Leviathan Kiosk
+      - Leviathan Counter
+      - Leviathan Vault
+  - name: Mammoth Hollow
+    population: 900
+    stores:
+      - Mammoth Kiosk
+      - Mammoth Outpost
+      - Mammoth Storehouse
+  - name: Gargantua Plateau
+    population: 850
+    stores:
+      - Gargantua Kiosk
+      - Gargantua Bazaar
+      - Gargantua Depot
+  - name: Atlas Terrace
+    population: 850
+    stores:
+      - Atlas Tiny Booth
+      - Atlas Junction Kiosk
+      - Atlas Grand Hub

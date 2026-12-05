@@ -1,0 +1,53 @@
+stores:
+  - name: Ghost Mirage Vault
+    shelfCapacity: 500
+  - name: Ghost Phantom Bazaar
+    shelfCapacity: 480
+  - name: Ghost Ruin Outpost
+    shelfCapacity: 520
+  - name: Monarch Citadel Sole Shop
+    shelfCapacity: 480
+  - name: Crown Oasis Monopoly
+    shelfCapacity: 420
+  - name: Nexus Constrained Mega-Hub
+    shelfCapacity: 250
+  - name: Nexus Unconstrained Mega-Hub
+    shelfCapacity: 900
+  - name: Slum Alley Stall A
+    shelfCapacity: 240
+  - name: Slum Alley Stall B
+    shelfCapacity: 240
+  - name: Slum Alley Stall C
+    shelfCapacity: 240
+  - name: Slum Alley Stall D
+    shelfCapacity: 240
+  - name: Slum Alley Stall E
+    shelfCapacity: 240
+  - name: Slum Alley Stall F
+    shelfCapacity: 240
+  - name: Slum Alley Stall G
+    shelfCapacity: 240
+  - name: Zenith Quarter Depot
+    shelfCapacity: 400
+  - name: Zenith Ridge Counter
+    shelfCapacity: 390
+  - name: Zenith Caravan Market
+    shelfCapacity: 380
+  - name: Horizon Basin Post
+    shelfCapacity: 360
+  - name: Horizon Shade Hall
+    shelfCapacity: 350
+  - name: Horizon Dune Shop
+    shelfCapacity: 340
+  - name: Meridian Reach Outpost
+    shelfCapacity: 340
+  - name: Meridian Salt Counter
+    shelfCapacity: 330
+  - name: Meridian Dry Goods
+    shelfCapacity: 320
+  - name: Solstice Hollow Depot
+    shelfCapacity: 320
+  - name: Solstice Well Market
+    shelfCapacity: 310
+  - name: Solstice Caravan Exchange
+    shelfCapacity: 300

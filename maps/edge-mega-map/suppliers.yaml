@@ -1,0 +1,101 @@
+suppliers:
+  - name: Archipelago Drill 01
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 17
+    capacityPerTick: 820
+  - name: Archipelago Drill 02
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 17
+    capacityPerTick: 840
+  - name: Archipelago Drill 03
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 870
+  - name: Archipelago Drill 04
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 890
+  - name: Archipelago Drill 05
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 920
+  - name: Archipelago Drill 06
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 940
+  - name: Archipelago Drill 07
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 970
+  - name: Archipelago Drill 08
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 990
+  - name: Archipelago Drill 09
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 1020
+  - name: Archipelago Drill 10
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 1040
+  - name: Archipelago Drill 11
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 1070
+  - name: Archipelago Drill 12
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 1090
+  - name: Archipelago Drill 13
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 1120
+  - name: Archipelago Drill 14
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 1140
+  - name: Archipelago Drill 15
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 1170
+  - name: Archipelago Drill 16
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 1190
+  - name: Archipelago Drill 17
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 1220
+  - name: Archipelago Drill 18
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 1240
+  - name: Archipelago Drill 19
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 26
+    capacityPerTick: 1270
+  - name: Archipelago Drill 20
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 26
+    capacityPerTick: 1300

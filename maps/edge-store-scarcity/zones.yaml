@@ -1,0 +1,34 @@
+zones:
+  - name: Cutthroat Heights
+    population: 700
+    stores:
+      - Cutthroat Crown Exchange
+      - Cutthroat Viper Stall
+  - name: Dagger Basin
+    population: 650
+    stores:
+      - Dagger Ridge Outpost
+      - Dagger Crossroad Hub
+      - Cutthroat Crown Exchange
+  - name: Razor Flats
+    population: 600
+    stores:
+      - Razor Dune Market
+      - Razor Oasis Counter
+      - Dagger Crossroad Hub
+  - name: Jackknife Reach
+    population: 550
+    stores:
+      - Jackknife Trade Hall
+      - Jackknife Border Vault
+  - name: Scimitar Hollow
+    population: 500
+    stores:
+      - Scimitar Canyon Post
+      - Scimitar Well Bazaar
+      - Jackknife Border Vault
+  - name: Nomad Gauntlet
+    population: 450
+    stores:
+      - Cutthroat Viper Stall
+      - Scimitar Well Bazaar

@@ -1,0 +1,51 @@
+suppliers:
+  - name: Titan Bulk Drill 1
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 800
+  - name: Titan Bulk Drill 2
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 850
+  - name: Colossus Freight Pump
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 900
+  - name: Behemoth Caravan Works
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 950
+  - name: Goliath Pipeline Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 1000
+  - name: Leviathan Tankers
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 1050
+  - name: Mammoth Hauling Guild
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 1100
+  - name: Gargantua Spice Combine
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 1150
+  - name: Atlas Reserve Pump
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 26
+    capacityPerTick: 1200
+  - name: Deepbasin Heavy Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 26
+    capacityPerTick: 1250

@@ -1,0 +1,26 @@
+suppliers:
+  - name: Bargain Trickle Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 10
+    capacityPerTick: 180
+  - name: Lowcost Aquifer Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 14
+    capacityPerTick: 320
+  - name: Midtier Spice Pump
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 500
+  - name: Deepbore Syndicate
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 28
+    capacityPerTick: 500
+  - name: Gouger Emergency Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 52
+    capacityPerTick: 600

@@ -1,0 +1,201 @@
+stores:
+  - name: Archipelago Outpost 01A
+    shelfCapacity: 480
+  - name: Archipelago Outpost 01B
+    shelfCapacity: 460
+  - name: Archipelago Outpost 01C
+    shelfCapacity: 450
+  - name: Archipelago Outpost 02A
+    shelfCapacity: 440
+  - name: Archipelago Outpost 02B
+    shelfCapacity: 430
+  - name: Archipelago Outpost 03A
+    shelfCapacity: 410
+  - name: Archipelago Outpost 03B
+    shelfCapacity: 400
+  - name: Archipelago Outpost 04A
+    shelfCapacity: 390
+  - name: Archipelago Outpost 04B
+    shelfCapacity: 380
+  - name: Archipelago Outpost 05A
+    shelfCapacity: 460
+  - name: Archipelago Outpost 05B
+    shelfCapacity: 450
+  - name: Archipelago Outpost 05C
+    shelfCapacity: 440
+  - name: Archipelago Outpost 06A
+    shelfCapacity: 370
+  - name: Archipelago Outpost 06B
+    shelfCapacity: 360
+  - name: Archipelago Outpost 07A
+    shelfCapacity: 350
+  - name: Archipelago Outpost 07B
+    shelfCapacity: 340
+  - name: Archipelago Outpost 08A
+    shelfCapacity: 330
+  - name: Archipelago Outpost 08B
+    shelfCapacity: 320
+  - name: Archipelago Outpost 09A
+    shelfCapacity: 420
+  - name: Archipelago Outpost 09B
+    shelfCapacity: 410
+  - name: Archipelago Outpost 09C
+    shelfCapacity: 400
+  - name: Archipelago Outpost 10A
+    shelfCapacity: 310
+  - name: Archipelago Outpost 10B
+    shelfCapacity: 300
+  - name: Archipelago Outpost 11A
+    shelfCapacity: 470
+  - name: Archipelago Outpost 11B
+    shelfCapacity: 460
+  - name: Archipelago Outpost 11C
+    shelfCapacity: 450
+  - name: Archipelago Outpost 12A
+    shelfCapacity: 400
+  - name: Archipelago Outpost 12B
+    shelfCapacity: 390
+  - name: Archipelago Outpost 13A
+    shelfCapacity: 380
+  - name: Archipelago Outpost 13B
+    shelfCapacity: 370
+  - name: Archipelago Outpost 14A
+    shelfCapacity: 360
+  - name: Archipelago Outpost 14B
+    shelfCapacity: 350
+  - name: Archipelago Outpost 15A
+    shelfCapacity: 490
+  - name: Archipelago Outpost 15B
+    shelfCapacity: 480
+  - name: Archipelago Outpost 15C
+    shelfCapacity: 470
+  - name: Archipelago Outpost 16A
+    shelfCapacity: 340
+  - name: Archipelago Outpost 16B
+    shelfCapacity: 330
+  - name: Archipelago Outpost 17A
+    shelfCapacity: 320
+  - name: Archipelago Outpost 17B
+    shelfCapacity: 310
+  - name: Archipelago Outpost 18A
+    shelfCapacity: 300
+  - name: Archipelago Outpost 18B
+    shelfCapacity: 290
+  - name: Archipelago Outpost 19A
+    shelfCapacity: 430
+  - name: Archipelago Outpost 19B
+    shelfCapacity: 420
+  - name: Archipelago Outpost 19C
+    shelfCapacity: 410
+  - name: Archipelago Outpost 20A
+    shelfCapacity: 290
+  - name: Archipelago Outpost 20B
+    shelfCapacity: 280
+  - name: Archipelago Outpost 21A
+    shelfCapacity: 450
+  - name: Archipelago Outpost 21B
+    shelfCapacity: 440
+  - name: Archipelago Outpost 21C
+    shelfCapacity: 430
+  - name: Archipelago Outpost 22A
+    shelfCapacity: 370
+  - name: Archipelago Outpost 22B
+    shelfCapacity: 360
+  - name: Archipelago Outpost 23A
+    shelfCapacity: 350
+  - name: Archipelago Outpost 23B
+    shelfCapacity: 340
+  - name: Archipelago Outpost 24A
+    shelfCapacity: 330
+  - name: Archipelago Outpost 24B
+    shelfCapacity: 320
+  - name: Archipelago Outpost 25A
+    shelfCapacity: 440
+  - name: Archipelago Outpost 25B
+    shelfCapacity: 430
+  - name: Archipelago Outpost 25C
+    shelfCapacity: 420
+  - name: Archipelago Outpost 26A
+    shelfCapacity: 280
+  - name: Archipelago Outpost 26B
+    shelfCapacity: 270
+  - name: Archipelago Outpost 27A
+    shelfCapacity: 260
+  - name: Archipelago Outpost 27B
+    shelfCapacity: 250
+  - name: Archipelago Outpost 28A
+    shelfCapacity: 250
+  - name: Archipelago Outpost 28B
+    shelfCapacity: 240
+  - name: Archipelago Outpost 29A
+    shelfCapacity: 390
+  - name: Archipelago Outpost 29B
+    shelfCapacity: 380
+  - name: Archipelago Outpost 29C
+    shelfCapacity: 370
+  - name: Archipelago Outpost 30A
+    shelfCapacity: 230
+  - name: Archipelago Outpost 30B
+    shelfCapacity: 220
+  - name: Archipelago Outpost 30C
+    shelfCapacity: 220
+  - name: Archipelago Link 01-02
+    shelfCapacity: 480
+  - name: Archipelago Link 02-03
+    shelfCapacity: 440
+  - name: Archipelago Link 03-04
+    shelfCapacity: 410
+  - name: Archipelago Link 04-05
+    shelfCapacity: 460
+  - name: Archipelago Link 05-06
+    shelfCapacity: 460
+  - name: Archipelago Link 06-07
+    shelfCapacity: 370
+  - name: Archipelago Link 07-08
+    shelfCapacity: 350
+  - name: Archipelago Link 08-09
+    shelfCapacity: 420
+  - name: Archipelago Link 09-10
+    shelfCapacity: 420
+  - name: Archipelago Link 11-12
+    shelfCapacity: 470
+  - name: Archipelago Link 12-13
+    shelfCapacity: 400
+  - name: Archipelago Link 13-14
+    shelfCapacity: 380
+  - name: Archipelago Link 14-15
+    shelfCapacity: 490
+  - name: Archipelago Link 16-17
+    shelfCapacity: 340
+  - name: Archipelago Link 17-18
+    shelfCapacity: 320
+  - name: Archipelago Link 18-19
+    shelfCapacity: 430
+  - name: Archipelago Link 19-20
+    shelfCapacity: 430
+  - name: Archipelago Link 21-22
+    shelfCapacity: 450
+  - name: Archipelago Link 22-23
+    shelfCapacity: 370
+  - name: Archipelago Link 23-24
+    shelfCapacity: 350
+  - name: Archipelago Link 25-26
+    shelfCapacity: 440
+  - name: Archipelago Link 27-28
+    shelfCapacity: 260
+  - name: Archipelago Tri-Hub Alpha
+    shelfCapacity: 520
+  - name: Archipelago Tri-Hub Beta
+    shelfCapacity: 500
+  - name: Archipelago Tri-Hub Gamma
+    shelfCapacity: 480
+  - name: Archipelago Tri-Hub Delta
+    shelfCapacity: 460
+  - name: Archipelago Tri-Hub Epsilon
+    shelfCapacity: 440
+  - name: Archipelago Tri-Hub Zeta
+    shelfCapacity: 420
+  - name: Archipelago Quad-Nexus West
+    shelfCapacity: 600
+  - name: Archipelago Quad-Nexus East
+    shelfCapacity: 600

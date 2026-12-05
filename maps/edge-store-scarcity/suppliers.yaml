@@ -1,0 +1,31 @@
+suppliers:
+  - name: Cutthroat Freight Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 950
+  - name: Dagger Spice Carriers
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 1000
+  - name: Razor Sand Logistics
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 1050
+  - name: Jackknife Bulk Drill
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 1100
+  - name: Scimitar Supply Guild
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 1150
+  - name: Gauntlet Heavy Pump
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 1250

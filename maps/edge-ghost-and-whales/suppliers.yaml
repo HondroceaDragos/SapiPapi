@@ -1,0 +1,41 @@
+suppliers:
+  - name: Monarch Drill Works
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 18
+    capacityPerTick: 650
+  - name: Zenith Freight Guild
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 19
+    capacityPerTick: 680
+  - name: Horizon Spice Lines
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 20
+    capacityPerTick: 700
+  - name: Meridian Extraction Co.
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 21
+    capacityPerTick: 720
+  - name: Solstice Tanker Union
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 22
+    capacityPerTick: 740
+  - name: Crown Bulk Carriers
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 23
+    capacityPerTick: 760
+  - name: Ghostwind Reserves
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 24
+    capacityPerTick: 780
+  - name: Imperial Reserve Shaft
+    productCategory: PRODUCE
+    qualityTier: STANDARD
+    pricePerUnit: 25
+    capacityPerTick: 800

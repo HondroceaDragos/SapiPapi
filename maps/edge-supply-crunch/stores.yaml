@@ -1,0 +1,49 @@
+stores:
+  - name: Crunch North Bazaar
+    shelfCapacity: 500
+  - name: Crunch Ridge Exchange
+    shelfCapacity: 480
+  - name: Crunch Oasis Counter
+    shelfCapacity: 460
+  - name: Parched Mesa Market
+    shelfCapacity: 450
+  - name: Parched Dune Depot
+    shelfCapacity: 440
+  - name: Parched Gate Outpost
+    shelfCapacity: 430
+  - name: Thirst Basin Hall
+    shelfCapacity: 420
+  - name: Thirst Spire Counter
+    shelfCapacity: 410
+  - name: Thirst Well Provisions
+    shelfCapacity: 400
+  - name: Drybed Caravan Post
+    shelfCapacity: 400
+  - name: Drybed Salt Vault
+    shelfCapacity: 390
+  - name: Drybed Wind Market
+    shelfCapacity: 380
+  - name: Scarcity Hollow Shop
+    shelfCapacity: 360
+  - name: Scarcity Canyon Stall
+    shelfCapacity: 350
+  - name: Scarcity Cliff Depot
+    shelfCapacity: 340
+  - name: Ration Ridge Outfitter
+    shelfCapacity: 340
+  - name: Ration Flats Counter
+    shelfCapacity: 330
+  - name: Ration Pass Exchange
+    shelfCapacity: 320
+  - name: Arid Reach Provisions
+    shelfCapacity: 310
+  - name: Arid Cistern Market
+    shelfCapacity: 300
+  - name: Crunch-Parched Junction
+    shelfCapacity: 500
+  - name: Thirst-Drybed Crossing
+    shelfCapacity: 420
+  - name: Scarcity-Ration Bridge
+    shelfCapacity: 360
+  - name: Ration-Arid Border Post
+    shelfCapacity: 340
