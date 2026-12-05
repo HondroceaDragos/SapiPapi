@@ -56,8 +56,9 @@ type State struct {
 	ExpiredIDs     map[int64]bool
 	CancelledIDs   map[int64]bool
 	Leaderboard    []client.LeaderboardEntry
-	ActiveAuctions map[int64]*client.AuctionEvent
-	ClosedAuctions map[int64]*client.AuctionEvent
+	ActiveAuctions        map[int64]*client.AuctionEvent
+	ClosedAuctions        map[int64]*client.AuctionEvent
+	deductedAuctionRounds map[int64]bool
 
 	// WonStores tracks how many stores we own (or won in closed auctions before
 	// MarketEvent/GameState catches up).
@@ -78,8 +79,9 @@ func New(teamName string, balance int64, suppliers []client.Supplier) *State {
 		PrevMyStores:   make(map[int64]client.StoreState),
 		ExpiredIDs:     make(map[int64]bool),
 		CancelledIDs:   make(map[int64]bool),
-		ActiveAuctions: make(map[int64]*client.AuctionEvent),
-		ClosedAuctions: make(map[int64]*client.AuctionEvent),
+		ActiveAuctions:        make(map[int64]*client.AuctionEvent),
+		ClosedAuctions:        make(map[int64]*client.AuctionEvent),
+		deductedAuctionRounds: make(map[int64]bool),
 	}
 }
 
@@ -194,6 +196,18 @@ func (s *State) ApplyTeamInfo(me *client.TeamInfo) {
 	s.Balance = me.Balance
 }
 
+// AdjustBalance applies an immediate local balance delta (e.g. after submitting
+// or cancelling a contract) so subsequent decisions don't act on a stale balance
+// before the next TickEvent arrives.
+func (s *State) AdjustBalance(delta int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Balance += delta
+	if s.Balance < 0 {
+		s.Balance = 0
+	}
+}
+
 // ResetForNewGame clears per-game transient tracking after a GAME_RESET.
 func (s *State) ResetForNewGame() {
 	s.mu.Lock()
@@ -208,6 +222,7 @@ func (s *State) ResetForNewGame() {
 	s.CancelledIDs = make(map[int64]bool)
 	s.ActiveAuctions = make(map[int64]*client.AuctionEvent)
 	s.ClosedAuctions = make(map[int64]*client.AuctionEvent)
+	s.deductedAuctionRounds = make(map[int64]bool)
 	s.WorldStores = make(map[int64]WorldStore)
 	s.StoresByName = make(map[string]int64)
 	s.Zones = make(map[int64]client.ZoneStat)
@@ -283,11 +298,18 @@ func (s *State) Apply(ev client.Event) {
 		if a.Status == "CLOSED" {
 			delete(s.ActiveAuctions, a.RoundId)
 			s.ClosedAuctions[a.RoundId] = a
-			if a.WinOutcome == "HIGH_BIDDER" && a.CurrentLeader == s.TeamName {
+			if (a.WinOutcome == "HIGH_BIDDER" || a.WinOutcome == "FALLBACK") && a.CurrentLeader == s.TeamName {
 				if id, ok := s.StoresByName[a.StoreName]; ok {
 					ws := s.WorldStores[id]
 					ws.Owner = s.TeamName
 					s.WorldStores[id] = ws
+				}
+				if !s.deductedAuctionRounds[a.RoundId] && a.CurrentHighBid > 0 {
+					s.deductedAuctionRounds[a.RoundId] = true
+					s.Balance -= a.CurrentHighBid
+					if s.Balance < 0 {
+						s.Balance = 0
+					}
 				}
 			}
 			s.recomputeWonStoresLocked()

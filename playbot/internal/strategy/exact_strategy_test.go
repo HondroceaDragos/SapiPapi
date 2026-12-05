@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"context"
+	"errors"
 	"math"
 	"testing"
 
@@ -10,12 +11,14 @@ import (
 )
 
 type mockActionClient struct {
-	bids      []client.BidRequest
-	contracts []client.ContractRequest
-	cancels   []int64
-	pricings  []client.PricingRequest
-	suppliers []client.Supplier
-	nowMs     int64
+	bids          []client.BidRequest
+	contracts     []client.ContractRequest
+	cancels       []int64
+	pricings      []client.PricingRequest
+	suppliers     []client.Supplier
+	nowMs         int64
+	submitErr     error
+	submitAttempt int
 }
 
 func (m *mockActionClient) PlaceBid(_ context.Context, roundId, amount int64) error {
@@ -23,6 +26,10 @@ func (m *mockActionClient) PlaceBid(_ context.Context, roundId, amount int64) er
 	return nil
 }
 func (m *mockActionClient) SubmitContract(_ context.Context, req client.ContractRequest) error {
+	m.submitAttempt++
+	if m.submitErr != nil {
+		return m.submitErr
+	}
 	m.contracts = append(m.contracts, req)
 	return nil
 }
@@ -232,5 +239,226 @@ func TestSequentialAuctionSkipsWeakStoreWhenQuietAndBidsTopStore(t *testing.T) {
 	strat.OnTick(context.Background())
 	if len(mc.bids) != 1 || mc.bids[0].RoundId != 2 {
 		t.Fatalf("expected bot to bid on top-tier store Strong-J, got bids=%v", mc.bids)
+	}
+}
+
+func TestMPCTightShelfClearsRoomBeforeIncomingDelivery(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 100
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 10000}
+	gs := game.New("alpha", 100000, suppliers)
+	gs.Apply(client.Event{Tick: &client.TickEvent{Tick: 10, Phase: "PLAYING"}})
+	gs.Apply(client.Event{ZoneStats: &client.ZoneStatsEvent{Zones: []client.ZoneStat{{
+		ZoneId: 1, ZoneName: "Z1", Population: 100,
+		Stores: []client.StoreStat{{StoreId: 1, StoreName: "S1", Rating: 3.0, OwnerTeam: "alpha"}},
+	}}}})
+	// ShelfCapacity=50, UsedShelfSpace=50, and a large active contract delivers 45/tick on ticks 11..18.
+	// Single-step A2 prices around (60+20)/2 = 40 (selling ~50 units or fewer); if it leaves stock on shelf,
+	// next tick's 45-unit delivery overflows!
+	// Compare MPC price with incoming 45/tick delivery vs 0 incoming delivery:
+	// with 45/tick incoming, MPC must price strictly lower (sell more) to avoid t+2 shelf overflow.
+	st := int64(5)
+	gs.Apply(client.Event{Market: &client.MarketEvent{Stores: []client.StoreState{{
+		StoreId: 1, StoreName: "S1", Rating: 3.0, ShelfCapacity: 50, UsedShelfSpace: 50,
+	}}}})
+	gs.Apply(client.Event{Contracts: &client.ContractsEvent{Contracts: []client.ContractState{{
+		ContractId: 1, SupplierId: 1, StoreId: 1, QuantityPerTick: 45, OfferedPrice: 20,
+		DurationTicks: 20, StartTick: &st, EndTick: 25, Status: "ACTIVE",
+	}}}})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	snap := gs.Snapshot()
+	zones := buildStoreZoneContexts(snap, 1, 3.0, gp, strat.opp)
+	planWithDeliv := strat.solveStoreMPC(snap, snap.MyStores[0], zones, 90, 60.0, 20.0, 22.0, gp)
+	if !planWithDeliv.Valid {
+		t.Fatalf("expected valid MPC plan with incoming delivery")
+	}
+	if planWithDeliv.BestOrderQty > 10 {
+		t.Fatalf("expected low/zero new order qty when 45/50 shelf already filled by active contract, got %d", planWithDeliv.BestOrderQty)
+	}
+
+	// Now remove active deliveries and prevent new orders (supply cliff): MPC should price higher to conserve stock!
+	gs.Apply(client.Event{Contracts: &client.ContractsEvent{Contracts: nil}})
+	strat.contractLimitHit = true
+	snapNoDeliv := gs.Snapshot()
+	planCliff := strat.solveStoreMPC(snapNoDeliv, snapNoDeliv.MyStores[0], zones, 5, 60.0, 20.0, 22.0, gp)
+	if !planCliff.Valid {
+		t.Fatalf("expected valid MPC plan on supply cliff")
+	}
+	if planWithDeliv.BestPrice >= planCliff.BestPrice {
+		t.Fatalf("expected MPC to price lower with incoming shelf-filling delivery (%d) than on supply cliff (%d)",
+			planWithDeliv.BestPrice, planCliff.BestPrice)
+	}
+}
+
+func TestO2RemainingRivalCashCapsAuctionBid(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 14700} // lastShot (msLeft=300 <= cooldown+rtt+120)
+	gs := game.New("alpha", 100000, suppliers)
+
+	gs.ApplyGameState(&client.GameStateInfo{
+		Phase:            "AUCTION",
+		TeamDisplayNames: map[string]string{"alpha": "Alpha", "beta": "Beta", "gamma": "Gamma"},
+		AuctionSettings: &client.AuctionSettings{
+			StartingBalance:      100000,
+			RoundDurationSeconds: 10,
+			BidCooldownMs:        500,
+			MaxStoresPerTeam:     2,
+			MinBid:               100,
+			MaxBid:               100000,
+		},
+		Stores: []client.StoreSummary{
+			{Id: 1, Name: "S1", Rating: 3.0, Owner: "beta"},
+			{Id: 2, Name: "S2", Rating: 3.0, Owner: "gamma"},
+			{Id: 3, Name: "S3", Rating: 3.0, Owner: "gamma"},
+			{Id: 4, Name: "S4", Rating: 3.0},
+		},
+		Zones: []client.ZoneSummary{{Id: 1, Name: "Z1", Population: 600, StoreIds: []int64{1, 2, 3, 4}}},
+	})
+	for i := int64(1); i <= 4; i++ {
+		gs.ApplyStoreDetail(&client.StoreDetail{Id: i, Name: "S" + string(rune('0'+i)), ShelfCapacity: 300})
+	}
+	// Beta spent 85,000 on S1 (15,000 cash left, 1 slot left).
+	// Gamma spent 20,000 on S2 and 20,000 on S3 (2 stores => capped out!).
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{RoundId: 1, StoreName: "S1", CurrentLeader: "beta", CurrentHighBid: 85000, Status: "CLOSED", WinOutcome: "HIGH_BIDDER"}})
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{RoundId: 2, StoreName: "S2", CurrentLeader: "gamma", CurrentHighBid: 20000, Status: "CLOSED", WinOutcome: "HIGH_BIDDER"}})
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{RoundId: 3, StoreName: "S3", CurrentLeader: "gamma", CurrentHighBid: 20000, Status: "CLOSED", WinOutcome: "HIGH_BIDDER"}})
+	// Round 4 opens for S4 with beta leading at 10,000.
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 4, StoreName: "S4", ShelfCapacity: 300, CurrentLeader: "beta", CurrentHighBid: 10000, EndsAtEpochMs: 15000, Status: "OPEN",
+	}})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	remBeta, ok := strat.opp.RivalRemainingCash(gs.Snapshot(), "beta")
+	if !ok || remBeta != 15000 {
+		t.Fatalf("RivalRemainingCash(beta) = %d (%v), want 15000 (true)", remBeta, ok)
+	}
+	if len(mc.bids) != 1 {
+		t.Fatalf("expected 1 bid on S4, got %d", len(mc.bids))
+	}
+	// Because beta only has 15,000 remaining cash and gamma is capped at 2 stores,
+	// our bid must be capped at <= 15,001 instead of jumping to ~60,000+!
+	if mc.bids[0].Amount > 15001 || mc.bids[0].Amount <= 10000 {
+		t.Fatalf("expected O2 cash-capped bid in (10000, 15001], got %d", mc.bids[0].Amount)
+	}
+}
+
+func TestO2RivalAggressionScalesSnipeBid(t *testing.T) {
+	runBidWithAgg := func(agg float64) int64 {
+		gp := DefaultExprConfig().Game
+		suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+		mc := &mockActionClient{suppliers: suppliers, nowMs: 14250} // inside snipe window, not lastShot (msLeft=750)
+		gs := game.New("alpha", 100000, suppliers)
+		gs.ApplyGameState(&client.GameStateInfo{
+			Phase:            "AUCTION",
+			TeamDisplayNames: map[string]string{"alpha": "Alpha", "beta": "Beta"},
+			AuctionSettings: &client.AuctionSettings{
+				StartingBalance:      100000,
+				RoundDurationSeconds: 10,
+				BidCooldownMs:        500,
+				MaxStoresPerTeam:     2,
+				MinBid:               100,
+				MaxBid:               100000,
+			},
+			Stores: []client.StoreSummary{
+				{Id: 1, Name: "S1", Rating: 3.0},
+				{Id: 2, Name: "S2", Rating: 3.0},
+				{Id: 3, Name: "S3", Rating: 3.0},
+				{Id: 4, Name: "S4", Rating: 3.0},
+				{Id: 5, Name: "S5", Rating: 3.0},
+				{Id: 6, Name: "S6", Rating: 3.0},
+			},
+			Zones: []client.ZoneSummary{{Id: 1, Name: "Z1", Population: 500, StoreIds: []int64{1, 2, 3, 4, 5, 6}}},
+		})
+		for i := int64(1); i <= 6; i++ {
+			cap := 100
+			if i == 1 {
+				cap = 300 // S1 is top-tier so selectivity gate passes it
+			}
+			gs.ApplyStoreDetail(&client.StoreDetail{Id: i, Name: "S" + string(rune('0'+i)), ShelfCapacity: cap})
+		}
+		gs.Apply(client.Event{Auction: &client.AuctionEvent{
+			RoundId: 1, StoreName: "S1", ShelfCapacity: 300, CurrentLeader: "beta", CurrentHighBid: 10000, EndsAtEpochMs: 15000, Status: "OPEN",
+		}})
+
+		priors := OpponentPriors{RivalAggression: map[string]float64{"beta": agg}}
+		strat := NewExact(gp, DefaultExactParams(), priors, mc, gs)
+		strat.OnTick(context.Background())
+		if len(mc.bids) != 1 {
+			t.Fatalf("agg=%.2f: expected 1 bid, got %d", agg, len(mc.bids))
+		}
+		return mc.bids[0].Amount
+	}
+
+	bidPassive := runBidWithAgg(0.4)
+	bidWhale := runBidWithAgg(1.8)
+	if bidWhale <= bidPassive {
+		t.Fatalf("expected higher snipe bid against aggressive whale (%.0d) than passive rival (%.0d)", bidWhale, bidPassive)
+	}
+}
+
+func TestMidGameOverflowGuardDoesNotCancelLongContractOnTransientSpike(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 500
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 10000}
+	gs := game.New("alpha", 100000, suppliers)
+	gs.Apply(client.Event{Tick: &client.TickEvent{Tick: 20, Phase: "PLAYING"}})
+	gs.Apply(client.Event{ZoneStats: &client.ZoneStatsEvent{Zones: []client.ZoneStat{{
+		ZoneId: 1, ZoneName: "Z1", Population: 200,
+		Stores: []client.StoreStat{{StoreId: 1, StoreName: "S1", Rating: 3.0, OwnerTeam: "alpha"}},
+	}}}})
+	// ShelfCapacity=100, UsedShelfSpace=95 (1-tick transient spike!), active contract delivers 40/tick for 18 more ticks.
+	// Cancelling burns 20% * 20 * 40 * 18 = 2,880, while 1-tick transient overflow is only 35 * 20 = 700 (chronic=0).
+	// Must NOT cancel!
+	st := int64(18)
+	gs.Apply(client.Event{Market: &client.MarketEvent{Stores: []client.StoreState{{
+		StoreId: 1, StoreName: "S1", Rating: 3.0, ShelfCapacity: 100, UsedShelfSpace: 95,
+	}}}})
+	gs.Apply(client.Event{Contracts: &client.ContractsEvent{Contracts: []client.ContractState{{
+		ContractId: 101, SupplierId: 1, StoreId: 1, QuantityPerTick: 40, OfferedPrice: 20,
+		DurationTicks: 20, StartTick: &st, EndTick: 38, Status: "ACTIVE",
+	}}}})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	if len(mc.cancels) != 0 {
+		t.Fatalf("expected 0 cancels on 1-tick transient shelf spike, got cancels=%v", mc.cancels)
+	}
+}
+
+func TestInsufficientBalanceStopsRetryStorm(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 500
+	// 6 suppliers with free capacity, all returning Insufficient balance.
+	var suppliers []client.Supplier
+	for i := int64(1); i <= 6; i++ {
+		suppliers = append(suppliers, client.Supplier{Id: i, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 18 + i, CapacityPerTick: 500})
+	}
+	mc := &mockActionClient{
+		suppliers: suppliers,
+		nowMs:     10000,
+		submitErr: errors.New("Insufficient balance: need 50000"),
+	}
+	gs := game.New("alpha", 100000, suppliers)
+	gs.Apply(client.Event{Tick: &client.TickEvent{Tick: 20, Phase: "PLAYING"}})
+	gs.Apply(client.Event{ZoneStats: &client.ZoneStatsEvent{Zones: []client.ZoneStat{{
+		ZoneId: 1, ZoneName: "Z1", Population: 300,
+		Stores: []client.StoreStat{{StoreId: 1, StoreName: "S1", Rating: 3.0, OwnerTeam: "alpha"}},
+	}}}})
+	gs.Apply(client.Event{Market: &client.MarketEvent{Stores: []client.StoreState{{
+		StoreId: 1, StoreName: "S1", Rating: 3.0, ShelfCapacity: 200, UsedShelfSpace: 0,
+	}}}})
+
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	if mc.submitAttempt > 2 {
+		t.Fatalf("expected at most 2 SubmitContract attempts on Insufficient balance, got %d", mc.submitAttempt)
 	}
 }

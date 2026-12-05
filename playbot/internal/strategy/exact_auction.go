@@ -102,9 +102,14 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 	ownedIDs := s.ownedStoreIDs(snap)
 	vGross, estQtyCand := s.marginalStoreGrossValue(snap, ownedIDs, candID, a.ShelfCapacity)
 
-	// Shade + Anti-DNQ survival override.
+	// Shade + O2 rival aggression / remaining cash + Anti-DNQ survival override.
 	// Also activate Musical-Chairs Anti-DNQ immediately if total stores <= total teams!
+	cashStats := s.opp.RivalCashStats(snap, s.priors, a.CurrentLeader)
 	shade := clampFloat64(s.params.BaseAuctionShade+s.priors.AuctionShadeAdjust, 0.35, 0.92)
+	if len(s.priors.RivalAggression) > 0 && cashStats.ActiveSolventRivals > 0 {
+		aggDelta := clampFloat64(0.06*(cashStats.AvgActiveAggression-1.0), -0.06, 0.06)
+		shade = clampFloat64(shade+aggDelta, 0.35, 0.92)
+	}
 	teams := snap.CompetitorCount()
 	musicalChairs := teams > 0 && len(snap.WorldStores) <= teams
 	antiDNQ := snap.WonStores == 0 && (remainingUnclosed <= s.params.AntiDNQWindow || musicalChairs)
@@ -168,6 +173,18 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 		rawVal = float64(minBid)
 	}
 	resVal := clampInt64Range(int64(math.Floor(rawVal)), 0, min(maxBid, maxAfford))
+	// O2 remaining rival cash ceiling: never bid higher than the richest active rival can pay + 1.
+	if cashStats.KnownAllRivals {
+		var rivalCap int64
+		if cashStats.MaxActiveRivalCash < minBid {
+			rivalCap = max(minBid, a.CurrentHighBid+1)
+		} else {
+			rivalCap = max(minBid, cashStats.MaxActiveRivalCash+1)
+		}
+		if resVal > rivalCap {
+			resVal = rivalCap
+		}
+	}
 	if resVal < minBid || a.CurrentHighBid >= resVal {
 		return
 	}
@@ -182,6 +199,15 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 	} else {
 		gap := resVal - a.CurrentHighBid
 		frac := s.params.SnipeStepFrac
+		if a.CurrentLeader != "" && a.CurrentLeader != snap.TeamName {
+			if leaderAgg, ok := s.priors.RivalAggression[a.CurrentLeader]; ok && leaderAgg > 0 {
+				if leaderAgg > 1.15 {
+					frac = math.Min(1.0, frac*(1.0+0.25*(leaderAgg-1.0)))
+				} else if leaderAgg < 0.75 {
+					frac = math.Max(0.10, frac*0.80)
+				}
+			}
+		}
 		lastShot := msLeft <= cooldown+rtt+120
 		if lastShot {
 			if antiDNQ {
@@ -468,6 +494,9 @@ func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []in
 	ticks := math.Min(dMax, s.params.WorkingCapTicks)
 	if antiDNQ {
 		ticks = math.Min(ticks, 1.5)
+	} else if len(ownedIDs) >= 1 && ticks < 6.0 {
+		// When bidding for a 2nd+ store, keep enough cash to stock all stores smoothly at Tick 1.
+		ticks = math.Min(dMax, 6.0)
 	}
 
 	all := make([]int64, 0, len(ownedIDs)+1)

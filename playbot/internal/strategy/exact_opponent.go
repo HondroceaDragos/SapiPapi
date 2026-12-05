@@ -75,12 +75,166 @@ func (o *OpponentTracker) UpdateAuctions(snap game.Snapshot) {
 	}
 }
 
-// ActiveRivalSlotsRemaining estimates how many total store slots competing teams still have left.
+// RivalCashStats summarizes remaining auction buying power and cross-round aggression
+// across competing teams that still have open store slots (< MaxStoresPerTeam).
+type RivalCashStats struct {
+	KnownAllRivals       bool
+	ActiveSolventRivals  int
+	MaxActiveRivalCash   int64
+	TotalActiveRivalCash int64
+	AvgActiveAggression  float64
+	LeaderRemainingCash  int64
+}
+
+// RivalRemainingCash returns StartingBalance - rivalSpent[team] (floored at 0).
+func (o *OpponentTracker) RivalRemainingCash(snap game.Snapshot, team string) (int64, bool) {
+	if snap.AuctionSettings == nil || snap.AuctionSettings.StartingBalance <= 0 || team == "" {
+		return 0, false
+	}
+	rem := snap.AuctionSettings.StartingBalance - o.rivalSpent[team]
+	if rem < 0 {
+		rem = 0
+	}
+	return rem, true
+}
+
+// RivalCashStats computes remaining cash and aggression metrics across all known
+// active rivals (teams other than ours with fewer than MaxStoresPerTeam stores).
+func (o *OpponentTracker) RivalCashStats(snap game.Snapshot, priors OpponentPriors, currentLeader string) RivalCashStats {
+	stats := RivalCashStats{
+		AvgActiveAggression: 1.0,
+		LeaderRemainingCash: -1,
+	}
+	if snap.AuctionSettings == nil || snap.AuctionSettings.StartingBalance <= 0 {
+		return stats
+	}
+	startBal := snap.AuctionSettings.StartingBalance
+	maxStores := snap.AuctionSettings.MaxStoresPerTeam
+	if maxStores <= 0 {
+		maxStores = 2
+	}
+	minBid := snap.AuctionSettings.MinBid
+	if minBid <= 0 {
+		minBid = 1
+	}
+
+	knownRivals := make(map[string]bool)
+	for team := range snap.TeamDisplayNames {
+		if team != "" && team != snap.TeamName {
+			knownRivals[team] = true
+		}
+	}
+	for _, e := range snap.Leaderboard {
+		if e.TeamName != "" && e.TeamName != snap.TeamName {
+			knownRivals[e.TeamName] = true
+		}
+	}
+	stats.KnownAllRivals = len(knownRivals) > 0
+
+	// Merge any rivals seen in closed auctions or world stores.
+	worldStoreCount := make(map[string]int)
+	for _, ws := range snap.WorldStores {
+		if ws.Owner != "" && ws.Owner != snap.TeamName {
+			knownRivals[ws.Owner] = true
+			worldStoreCount[ws.Owner]++
+		}
+	}
+	for team := range o.rivalSpent {
+		if team != "" && team != snap.TeamName {
+			knownRivals[team] = true
+		}
+	}
+	for team := range o.rivalStores {
+		if team != "" && team != snap.TeamName {
+			knownRivals[team] = true
+		}
+	}
+
+	var aggSum float64
+	for team := range knownRivals {
+		remCash := startBal - o.rivalSpent[team]
+		if remCash < 0 {
+			remCash = 0
+		}
+		if team == currentLeader {
+			stats.LeaderRemainingCash = remCash
+		}
+		owned := max(o.rivalStores[team], worldStoreCount[team])
+		if owned >= maxStores {
+			continue
+		}
+		if remCash >= minBid {
+			stats.ActiveSolventRivals++
+			stats.TotalActiveRivalCash += remCash
+			if remCash > stats.MaxActiveRivalCash {
+				stats.MaxActiveRivalCash = remCash
+			}
+			agg := 1.0
+			if v, ok := priors.RivalAggression[team]; ok && v > 0 {
+				agg = v
+			}
+			aggSum += agg
+		}
+	}
+	if stats.ActiveSolventRivals > 0 {
+		stats.AvgActiveAggression = aggSum / float64(stats.ActiveSolventRivals)
+	}
+	return stats
+}
+
+// ActiveRivalSlotsRemaining estimates how many total store slots competing teams still have left,
+// excluding rivals that are already capped out or lack enough remaining cash for minBid.
 func (o *OpponentTracker) ActiveRivalSlotsRemaining(snap game.Snapshot) int {
 	maxStores := 2
-	if snap.AuctionSettings != nil && snap.AuctionSettings.MaxStoresPerTeam > 0 {
-		maxStores = snap.AuctionSettings.MaxStoresPerTeam
+	minBid := int64(1)
+	var startBal int64
+	if snap.AuctionSettings != nil {
+		if snap.AuctionSettings.MaxStoresPerTeam > 0 {
+			maxStores = snap.AuctionSettings.MaxStoresPerTeam
+		}
+		if snap.AuctionSettings.MinBid > 0 {
+			minBid = snap.AuctionSettings.MinBid
+		}
+		startBal = snap.AuctionSettings.StartingBalance
 	}
+
+	// If we know the exact roster and starting balance, sum remaining affordable slots per team.
+	knownTeams := make(map[string]bool)
+	for team := range snap.TeamDisplayNames {
+		if team != "" {
+			knownTeams[team] = true
+		}
+	}
+	for _, e := range snap.Leaderboard {
+		if e.TeamName != "" {
+			knownTeams[e.TeamName] = true
+		}
+	}
+	if len(knownTeams) > 1 && startBal > 0 {
+		worldStoreCount := make(map[string]int)
+		for _, ws := range snap.WorldStores {
+			if ws.Owner != "" {
+				worldStoreCount[ws.Owner]++
+			}
+		}
+		remSlots := 0
+		for team := range knownTeams {
+			owned := max(o.rivalStores[team], worldStoreCount[team])
+			if team == snap.TeamName {
+				owned = max(owned, snap.WonStores)
+			}
+			left := maxStores - owned
+			if left <= 0 {
+				continue
+			}
+			if team != snap.TeamName && startBal-o.rivalSpent[team] < minBid {
+				continue
+			}
+			remSlots += left
+		}
+		return remSlots
+	}
+
 	teams := snap.CompetitorCount()
 	if teams <= 0 {
 		teams = 20

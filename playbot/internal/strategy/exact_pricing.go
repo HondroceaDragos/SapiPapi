@@ -34,6 +34,8 @@ func (s *ExactStrategy) handlePricing(ctx context.Context, snap game.Snapshot) {
 	}
 
 	sku := s.primarySKU(snap.Suppliers)
+	clear(s.mpcOrderQty)
+	clear(s.mpcOrderValid)
 
 	for _, ms := range snap.MyStores {
 		// Exact stock available for shopping on tick t+1:
@@ -42,6 +44,22 @@ func (s *ExactStrategy) handlePricing(ctx context.Context, snap game.Snapshot) {
 		stockNext := ms.UsedShelfSpace + activeDeliv
 		if ms.ShelfCapacity > 0 && stockNext > ms.ShelfCapacity {
 			stockNext = ms.ShelfCapacity
+		}
+
+		zones := buildStoreZoneContexts(snap, ms.StoreId, ms.Rating, gp, s.opp)
+
+		// M3 Rolling-Horizon MPC (H = min(8, L) ticks): jointly optimizes (p_t, q_t)
+		// across the next 8 ticks when ticksLeft >= 2.
+		if ticksLeft >= 2 && len(zones) > 0 {
+			cOpp := s.replacementUnitCost(snap, ms.StoreId)
+			if plan := s.solveStoreMPC(snap, ms, zones, ticksLeft, pRes, cMin, cOpp, gp); plan.Valid {
+				s.setPriceIfChanged(ctx, ms.StoreId, sku, plan.BestPrice)
+				s.predDemanded[ms.StoreId] = plan.PredDemanded
+				s.predSold[ms.StoreId] = plan.PredSold
+				s.mpcOrderQty[ms.StoreId] = plan.BestOrderQty
+				s.mpcOrderValid[ms.StoreId] = true
+				continue
+			}
 		}
 
 		// Zero-stock shield: 0 willing demand => 0 stockout rating penalty!
@@ -56,7 +74,6 @@ func (s *ExactStrategy) handlePricing(ctx context.Context, snap game.Snapshot) {
 			continue
 		}
 
-		zones := buildStoreZoneContexts(snap, ms.StoreId, ms.Rating, gp, s.opp)
 		if len(zones) == 0 {
 			continue
 		}

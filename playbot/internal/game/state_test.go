@@ -45,3 +45,37 @@ func TestApplyGameStatePopulatesZoneStoreRelations(t *testing.T) {
 		t.Fatalf("South zone stores = %+v, want [store 1]", south.Stores)
 	}
 }
+
+func TestApplyClosedAuctionDeductsBalanceOnce(t *testing.T) {
+	s := New("alpha", 100000, nil)
+	s.ApplyGameState(&client.GameStateInfo{
+		Phase: "AUCTION",
+		Stores: []client.StoreSummary{
+			{Id: 1, Name: "S1", Rating: 3.0},
+			{Id: 2, Name: "S2", Rating: 3.0},
+		},
+	})
+
+	// Winning round 10 for 41233 deducts balance immediately.
+	ev := client.Event{Auction: &client.AuctionEvent{
+		RoundId: 10, StoreName: "S1", CurrentLeader: "alpha", CurrentHighBid: 41233, Status: "CLOSED", WinOutcome: "HIGH_BIDDER",
+	}}
+	s.Apply(ev)
+	if got := s.Snapshot().Balance; got != 58767 {
+		t.Fatalf("Balance after winning round 10 = %d, want 58767", got)
+	}
+
+	// Duplicate CLOSED event for the same round must not double-deduct.
+	s.Apply(ev)
+	if got := s.Snapshot().Balance; got != 58767 {
+		t.Fatalf("Balance after duplicate CLOSED round 10 = %d, want 58767", got)
+	}
+
+	// Rival winning round 11 must not deduct our balance.
+	s.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 11, StoreName: "S2", CurrentLeader: "beta", CurrentHighBid: 30000, Status: "CLOSED", WinOutcome: "HIGH_BIDDER",
+	}})
+	if got := s.Snapshot().Balance; got != 58767 {
+		t.Fatalf("Balance after rival win = %d, want 58767", got)
+	}
+}

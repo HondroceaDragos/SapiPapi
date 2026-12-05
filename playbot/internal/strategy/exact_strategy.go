@@ -36,6 +36,8 @@ type ExactStrategy struct {
 	lastPrice     map[int64]int64
 	predDemanded  map[int64]int
 	predSold      map[int64]int
+	mpcOrderQty   map[int64]int
+	mpcOrderValid map[int64]bool
 }
 
 // NewExact creates a new ExactStrategy.
@@ -54,6 +56,8 @@ func NewExact(gp GameParams, params ExactParams, priors OpponentPriors, c Action
 		lastPrice:     make(map[int64]int64),
 		predDemanded:  make(map[int64]int),
 		predSold:      make(map[int64]int),
+		mpcOrderQty:   make(map[int64]int),
+		mpcOrderValid: make(map[int64]bool),
 	}
 }
 
@@ -108,6 +112,8 @@ func (s *ExactStrategy) resetTracking() {
 	s.lastPrice = make(map[int64]int64)
 	s.predDemanded = make(map[int64]int)
 	s.predSold = make(map[int64]int)
+	s.mpcOrderQty = make(map[int64]int)
+	s.mpcOrderValid = make(map[int64]bool)
 	s.opp.Reset()
 }
 
