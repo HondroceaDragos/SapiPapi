@@ -19,10 +19,11 @@ type Params struct {
 	DemandElasticityK           float64 // Reservation price multiplier k * avgWholesale (default 3.0)
 	MaxContractDurationFraction float64 // Max contract length fraction of PlayingTicks (default 0.1)
 	MarginDiscount              float64 // Realistic operating profit factor vs monopoly optimum (default 0.65)
-	MaxBidProfitShare           float64 // Max fraction of RiskAdjustedProfit allowed as a bid (default 0.50 -> >=2x ROI)
-	MaxBidBalanceFraction       float64 // Max fraction of balance for one store when >=2 slots remain (default 0.35)
-	WorkingCapitalMultiplier    float64 // Contract-cycle cash cushion reserved per store (default 1.5)
-	FirstDeliveryLagTicks       int     // Ticks lost before first delivery sells (default 2)
+	MaxBidProfitShare                float64 // Max fraction of RiskAdjustedProfit allowed as a bid (default 0.50 -> >=2x ROI)
+	MaxBidBalanceFraction            float64 // Max fraction of balance for one store when >=2 slots remain (default 0.35)
+	WorkingCapitalMultiplier         float64 // Contract-cycle cash cushion reserved per store (default 1.25)
+	MaxWorkingCapitalBalanceFraction float64 // Cap total working-capital reserve as a fraction of StartingBalance (default 0.35)
+	FirstDeliveryLagTicks            int     // Ticks lost before first delivery sells (default 2)
 	MinTargetProfit             int64   // Minimum expected net profit to consider a bid profitable (default 1)
 	MultiZoneBonus              float64 // Strategic multiplier for >=2-zone outposts (default 1.0)
 	LowCompetitionBonus         float64 // Strategic multiplier for outposts in 1-2 store zones (default 1.0)
@@ -38,10 +39,11 @@ func DefaultParams() Params {
 		DemandElasticityK:           3.0,
 		MaxContractDurationFraction: 0.1,
 		MarginDiscount:              0.65,
-		MaxBidProfitShare:           0.50,
-		MaxBidBalanceFraction:       0.35,
-		WorkingCapitalMultiplier:    1.5,
-		FirstDeliveryLagTicks:       2,
+		MaxBidProfitShare:                0.50,
+		MaxBidBalanceFraction:            0.35,
+		WorkingCapitalMultiplier:         1.25,
+		MaxWorkingCapitalBalanceFraction: 0.35,
+		FirstDeliveryLagTicks:            2,
 		MinTargetProfit:             1,
 		MultiZoneBonus:              1.0,
 		LowCompetitionBonus:         1.0,
@@ -76,6 +78,9 @@ func (p Params) Normalized() Params {
 	}
 	if p.WorkingCapitalMultiplier <= 0 {
 		p.WorkingCapitalMultiplier = def.WorkingCapitalMultiplier
+	}
+	if p.MaxWorkingCapitalBalanceFraction <= 0 || p.MaxWorkingCapitalBalanceFraction > 0.80 {
+		p.MaxWorkingCapitalBalanceFraction = def.MaxWorkingCapitalBalanceFraction
 	}
 	if p.FirstDeliveryLagTicks < 0 {
 		p.FirstDeliveryLagTicks = def.FirstDeliveryLagTicks
@@ -250,7 +255,7 @@ func (e *Estimator) EvaluateBid(snap world.Snapshot, outpostName string, propose
 	}
 
 	existingWC := e.existingWorkingCapital(snap, outpostName)
-	requiredWC := existingWC + val.WorkingCapitalNeeded
+	requiredWC := e.requiredWorkingCapital(snap, existingWC, val.WorkingCapitalNeeded)
 	remainingCash := snap.Balance - proposedBid
 	netProfit := int64(math.Floor(val.RiskAdjustedProfit)) - proposedBid
 	maxBid := val.MaxProfitableBid
@@ -405,8 +410,14 @@ func (e *Estimator) valueOutpostCore(snap world.Snapshot, outpost world.Outpost)
 	grossLifetime := profitPerTick * float64(sellingTicks)
 	riskAdjusted := grossLifetime * e.params.MarginDiscount * e.strategicPreferenceMultiplier(snap, outpost)
 
-	// Working capital to prepay one full contract cycle at wholesaleCost before sales revenue arrives.
-	wc := int64(math.Ceil(wholesaleCost * willingAtPrice * float64(duration) * e.params.WorkingCapitalMultiplier))
+	// Working capital to prepay one initial contract cycle at wholesaleCost before sales revenue arrives.
+	// When exact playingTicks is unknown, cap the cycle length at the standard 5-tick contract window
+	// so longer valuation horizons (e.g. longterm's 75 ticks) don't over-reserve cash.
+	wcDuration := duration
+	if !e.params.KnownPlayingTicks && wcDuration > 5 {
+		wcDuration = 5
+	}
+	wc := int64(math.Ceil(wholesaleCost * willingAtPrice * float64(wcDuration) * e.params.WorkingCapitalMultiplier))
 	if wc < 0 {
 		wc = 0
 	}
@@ -617,6 +628,29 @@ func (e *Estimator) existingWorkingCapital(snap world.Snapshot, excludeOutpost s
 	return total
 }
 
+// requiredWorkingCapital returns the total cash reserve to protect after buying a candidate store.
+// It preserves full initial-cycle funding for owned + candidate stores, capped at
+// MaxWorkingCapitalBalanceFraction of StartingBalance so high-volume/high-wholesale maps never lock
+// a team out of buying a 2nd outpost while still guaranteeing substantial Tick-0 cash against bankruptcy.
+func (e *Estimator) requiredWorkingCapital(snap world.Snapshot, existingWC, candidateWC int64) int64 {
+	raw := existingWC + candidateWC
+	if raw <= 0 {
+		return 0
+	}
+	baseBalance := snap.AuctionSettings.StartingBalance
+	if baseBalance <= 0 {
+		baseBalance = snap.Balance
+	}
+	if baseBalance <= 0 {
+		return raw
+	}
+	capWC := int64(math.Floor(float64(baseBalance) * e.params.MaxWorkingCapitalBalanceFraction))
+	if capWC > 0 && raw > capWC {
+		return capWC
+	}
+	return raw
+}
+
 func (e *Estimator) computeMaxBid(snap world.Snapshot, val OutpostValuation, balance, existingWC int64) int64 {
 	// 1. ROI cap: never bid more than MaxBidProfitShare of realistic operating profit
 	//    (default 50% -> guarantees strong positive net-worth gain per store won).
@@ -634,7 +668,8 @@ func (e *Estimator) computeMaxBid(snap world.Snapshot, val OutpostValuation, bal
 	}
 
 	// 2. Working-capital cap: always preserve enough cash for initial contract cycles.
-	cashCap := balance - existingWC - val.WorkingCapitalNeeded
+	requiredWC := e.requiredWorkingCapital(snap, existingWC, val.WorkingCapitalNeeded)
+	cashCap := balance - requiredWC
 	if cashCap <= 0 {
 		return 0
 	}

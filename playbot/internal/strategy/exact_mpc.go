@@ -51,12 +51,16 @@ func (s *ExactStrategy) solveStoreMPC(
 		shield = 1_000_000
 	}
 
-	// Precompute supplier free capacity map for P_act-weighted queued deliveries.
+	// Precompute supplier free capacity map (accounting for exposed QueuedQuantity) for P_act-weighted queued deliveries.
 	supById := make(map[int64]client.Supplier, len(snap.Suppliers))
 	supFree := make(map[int64]int, len(snap.Suppliers))
 	for _, sup := range snap.Suppliers {
 		supById[sup.Id] = sup
-		supFree[sup.Id] = max(0, sup.CapacityPerTick-sup.UsedCapacity)
+		free := sup.CapacityPerTick - sup.UsedCapacity
+		if sup.QueuedQuantity != nil && *sup.QueuedQuantity > 0 {
+			free -= int(*sup.QueuedQuantity)
+		}
+		supFree[sup.Id] = max(0, free)
 	}
 
 	// Pre-existing deliveries over k = 0..H-1 (ticks t+1 .. t+H).
@@ -196,8 +200,22 @@ func (s *ExactStrategy) solveStoreMPC(
 			continue
 		}
 
+		// Anti-price-war profitability floor for step k=0: prevent kamikaze undercutters from
+		// dragging us into selling below cost (relaxed down to cMin+1 only when clearing imminent overflow).
+		minScanP := int64(math.Ceil(cMin)) + 1
+		imminentOverflow := ms.ShelfCapacity > 0 && stockPre0+baseDeliv[1]+q > ms.ShelfCapacity
+		if !imminentOverflow && ticksLeft > 1 && vRating[0] > 0 && pStar > cRepl+2 {
+			warFloor := int64(math.Floor(cRepl + 0.25*(pStar-cRepl)))
+			if warFloor > minScanP {
+				minScanP = warFloor
+			}
+		}
+		if minScanP >= maxP {
+			minScanP = 1
+		}
+
 		vR0 := vRating[0]
-		for p := int64(1); p <= maxP; p++ {
+		for p := minScanP; p <= maxP; p++ {
 			dem, sold, deltaR, _ := SimulateStoreTickExact(zones, stockPre0, p, pRes, gp)
 			sAfter := stockPre0 - sold
 			rGain := clampFloat64(ms.Rating+deltaR, defaultMinRating, defaultMaxRating) - ms.Rating

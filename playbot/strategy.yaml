@@ -35,6 +35,7 @@ exact:
   queue_bump_step: 2
   queue_decay_ticks: 4
   min_split_qty: 40
+  anti_snipe_aggression: 1.0
 
 auction:
   # Fraction of startingBalance reserved for initial supplier contracts.

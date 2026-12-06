@@ -1007,6 +1007,7 @@ func (c *simActionClient) GetSuppliers(_ context.Context) ([]client.Supplier, er
 
 func (c *simActionClient) ServerNowMs() int64           { return c.engine.simTimeMs }
 func (c *simActionClient) RTTMs() int64                 { return 20 }
+func (c *simActionClient) RTTJitterMs() int64           { return 0 }
 func (c *simActionClient) BidCooldownMs() int64         { return c.engine.cfg.BidCooldownMs }
 func (c *simActionClient) CanBidNow() bool              { return c.engine.simTimeMs >= c.team.NextBidAllowedMs }
 func (c *simActionClient) ObserveRoundOpen(_ int64, _ int) {}

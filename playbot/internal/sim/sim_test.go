@@ -102,3 +102,59 @@ func TestPairedABExactVsLegacyAcrossDiverseMaps(t *testing.T) {
 		t.Errorf("Expected ExactStrategy (%d) to outperform Legacy (%d)", exactSum, legacySum)
 	}
 }
+
+func TestPairedABAntiSnipeVsBaseline(t *testing.T) {
+	mapFiles := []string{
+		filepath.Join("..", "..", "..", "maps", "great-spice-basin.zip"),
+		filepath.Join("..", "..", "..", "maps", "edge-store-scarcity.zip"),
+		filepath.Join("..", "..", "..", "maps", "generated", "proc-01-shelf-bottleneck.zip"),
+		filepath.Join("..", "..", "..", "maps", "generated", "proc-02-balanced.zip"),
+	}
+
+	baseParams := strategy.DefaultExactParams()
+	baseParams.AntiSnipeAggression = -1 // baseline (no predictive anti-snipe)
+	antiParams := strategy.DefaultExactParams()
+	antiParams.AntiSnipeAggression = 1.0 // predictive anti-snipe enabled
+
+	var baseSum, antiSum int64
+	var baseStores, antiStores int
+	var baseRankSum, antiRankSum int
+	var antiDNQ int
+	matches := 0
+
+	for mi, mf := range mapFiles {
+		m, err := LoadMap(mf)
+		if err != nil {
+			t.Fatalf("LoadMap %s: %v", mf, err)
+		}
+		seed := int64(5000 + mi)
+		cfg := DefaultMatchConfig(seed)
+		cfg.GameParams.PlayingTicks = 100
+
+		// Hold all 19 rivals fixed at baseParams while only Seat 1 switches between baseline and anti-snipe!
+		resBase := RunMatch(m, cfg, Build20HouseField(seed, NewExactAgent("base", baseParams, strategy.OpponentPriors{}), baseParams))
+		resAnti := RunMatch(m, cfg, Build20HouseField(seed, NewExactAgent("anti", antiParams, strategy.OpponentPriors{}), baseParams))
+
+		b := resBase.ByTeam["Team-01-base"]
+		a := resAnti.ByTeam["Team-01-anti"]
+		baseSum += b.FinalScore
+		antiSum += a.FinalScore
+		baseStores += b.StoresWon
+		antiStores += a.StoresWon
+		baseRankSum += b.Rank
+		antiRankSum += a.Rank
+		if a.DNQ {
+			antiDNQ++
+		}
+		matches++
+		t.Logf("%-28s | BASE: rank=%2d NW=%7d stores=%d spent=%5d | ANTI: rank=%2d NW=%7d stores=%d spent=%5d",
+			m.Name, b.Rank, b.FinalScore, b.StoresWon, b.AuctionSpent, a.Rank, a.FinalScore, a.StoresWon, a.AuctionSpent)
+	}
+	t.Logf("SUMMARY (%d maps): BASE avgNW=%d avgRank=%.2f stores=%d | ANTI avgNW=%d avgRank=%.2f stores=%d DNQ=%d",
+		matches,
+		baseSum/int64(matches), float64(baseRankSum)/float64(matches), baseStores,
+		antiSum/int64(matches), float64(antiRankSum)/float64(matches), antiStores, antiDNQ)
+	if antiDNQ > 0 {
+		t.Fatalf("expected 0 DNQ for anti-snipe ExactStrategy, got %d", antiDNQ)
+	}
+}

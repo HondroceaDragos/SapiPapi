@@ -87,7 +87,8 @@ func greedyProfile() Profile {
 	v.MarginDiscount = 0.78
 	v.MaxBidProfitShare = 0.65
 	v.MaxBidBalanceFraction = 0.48
-	v.WorkingCapitalMultiplier = 1.25
+	v.WorkingCapitalMultiplier = 1.10
+	v.MaxWorkingCapitalBalanceFraction = 0.30
 	v.MultiZoneBonus = 1.12
 
 	return Profile{
@@ -121,7 +122,8 @@ func longTermProfile() Profile {
 	v.MarginDiscount = 0.65
 	v.MaxBidProfitShare = 0.46
 	v.MaxBidBalanceFraction = 0.32
-	v.WorkingCapitalMultiplier = 1.75
+	v.WorkingCapitalMultiplier = 1.35
+	v.MaxWorkingCapitalBalanceFraction = 0.40
 	v.MultiZoneBonus = 1.18
 
 	return Profile{
@@ -155,7 +157,8 @@ func shortTermProfile() Profile {
 	v.MarginDiscount = 0.60
 	v.MaxBidProfitShare = 0.42
 	v.MaxBidBalanceFraction = 0.24
-	v.WorkingCapitalMultiplier = 1.30
+	v.WorkingCapitalMultiplier = 1.15
+	v.MaxWorkingCapitalBalanceFraction = 0.30
 
 	return Profile{
 		Name:        "shortterm",
@@ -187,7 +190,8 @@ func sniperProfile() Profile {
 	v.MarginDiscount = 0.62
 	v.MaxBidProfitShare = 0.40
 	v.MaxBidBalanceFraction = 0.28
-	v.WorkingCapitalMultiplier = 1.50
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
 
 	return Profile{
 		Name:        "sniper",
@@ -218,7 +222,8 @@ func monopolistProfile() Profile {
 	v.MarginDiscount = 0.70
 	v.MaxBidProfitShare = 0.55
 	v.MaxBidBalanceFraction = 0.38
-	v.WorkingCapitalMultiplier = 1.50
+	v.WorkingCapitalMultiplier = 1.25
+	v.MaxWorkingCapitalBalanceFraction = 0.35
 	v.LowCompetitionBonus = 1.25
 	v.CrowdedZonePenalty = 0.78
 	v.OwnZoneSynergy = 1.35

@@ -104,7 +104,6 @@ func (c *Client) ProbeRTT(ctx context.Context, samples int) (medianMs, jitterMs 
 		t0 := time.Now()
 		var info TeamInfo
 		if err := c.get(ctx, "/teams/me", &info); err != nil {
-			// Respect rate limits / transient errors without hammering.
 			break
 		}
 		rtts = append(rtts, time.Since(t0).Milliseconds())

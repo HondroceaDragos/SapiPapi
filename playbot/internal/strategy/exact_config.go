@@ -19,6 +19,7 @@ type ActionClient interface {
 	GetSuppliers(ctx context.Context) ([]client.Supplier, error)
 	ServerNowMs() int64
 	RTTMs() int64
+	RTTJitterMs() int64
 	BidCooldownMs() int64
 	CanBidNow() bool
 	ObserveRoundOpen(endsAtEpochMs int64, roundDurationSec int)
@@ -54,6 +55,7 @@ type ExactParams struct {
 	QueueBumpStep       int64   `yaml:"queue_bump_step" json:"queue_bump_step"`
 	QueueDecayTicks     int     `yaml:"queue_decay_ticks" json:"queue_decay_ticks"`
 	MinSplitQty         int     `yaml:"min_split_qty" json:"min_split_qty"`
+	AntiSnipeAggression float64 `yaml:"anti_snipe_aggression" json:"anti_snipe_aggression"`
 }
 
 // DefaultExactParams returns CEM-tuned defaults (validated on 10 locked test+stress maps: 0% DNQ, +52% NW vs untuned).
@@ -73,6 +75,7 @@ func DefaultExactParams() ExactParams {
 		QueueBumpStep:       2,
 		QueueDecayTicks:     4,
 		MinSplitQty:         40,
+		AntiSnipeAggression: 1.0,
 	}
 }
 

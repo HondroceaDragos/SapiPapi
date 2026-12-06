@@ -306,3 +306,70 @@ func TestDisciplinedMaxBidNeverOverpays(t *testing.T) {
 		}
 	}
 }
+
+func TestHighSpendSecondStoreReserveIsCappedButProtectsAgainstBankruptcy(t *testing.T) {
+	// High-wholesale / high-volume map where raw 2-store full-cycle working capital exceeds 100,000.
+	st := world.New(&client.TeamInfo{TeamName: "Team Alpha", Balance: 65000})
+	st.ApplyGameState(&client.GameState{
+		Phase: client.PhaseAuction,
+		AuctionSettings: client.AuctionSettings{
+			StartingBalance:  100000,
+			MaxStoresPerTeam: 2,
+			MinBid:           1,
+			MaxBid:           1000000,
+		},
+		LobbyTeams: make([]client.LobbyTeam, 10),
+		Zones: []client.ZoneSummary{
+			{ID: 1, Name: "Rich Basin A", Population: 1000},
+			{ID: 2, Name: "Rich Basin B", Population: 1000},
+		},
+		Stores: []client.StoreSummary{
+			{ID: 1, Name: "Big Store 1", Rating: 3.0, Owner: "Team Alpha"},
+			{ID: 2, Name: "Big Store 2", Rating: 3.0},
+		},
+	})
+	st.ApplyGameMap(&client.GameMapBundle{
+		Data: &client.MapData{
+			Zones: []client.MapZone{
+				{Name: "Rich Basin A", Population: 1000},
+				{Name: "Rich Basin B", Population: 1000},
+			},
+			Stores: []client.MapStore{
+				{Name: "Big Store 1", ShelfCapacity: 300, Zones: []string{"Rich Basin A"}},
+				{Name: "Big Store 2", ShelfCapacity: 300, Zones: []string{"Rich Basin B"}},
+			},
+		},
+	})
+	// Wholesale=80, shelf=300 -> single-store raw WC ~ 80 * 300 * 5 * 1.25 = 150,000 (> StartingBalance!).
+	st.ApplySuppliers([]client.Supplier{{ID: 1, Name: "Pricey", PricePerUnit: 80, CapacityPerTick: 5000}})
+	snap := st.Snapshot()
+
+	est := NewEstimator(DefaultParams()) // MaxWorkingCapitalBalanceFraction = 0.35 -> cap 35,000
+	evalOK := est.EvaluateBid(snap, "Big Store 2", 25000)
+	if !evalOK.Profitable {
+		t.Fatalf("expected 2nd store bid 25000 (leaving 40000 >= 35000 cap) to be allowed, got: %+v", evalOK)
+	}
+	if evalOK.RequiredWorkingCapital != 35000 {
+		t.Fatalf("expected required reserve to be capped at 35000 (35%% of 100000), got %d", evalOK.RequiredWorkingCapital)
+	}
+
+	// Anti-bankruptcy: bidding 35000 from 65000 leaves 30000 < 35000 -> MUST be rejected!
+	evalTooLow := est.EvaluateBid(snap, "Big Store 2", 35000)
+	if evalTooLow.Profitable {
+		t.Fatalf("expected bid leaving 30000 (< 35000 reserve) to be rejected to prevent bankruptcy, got: %+v", evalTooLow)
+	}
+
+	// Long-horizon profile (PlayingTicks=75, KnownPlayingTicks=false) must not use 7-tick WC duration
+	// and must still cap reserve at 40% (40,000), allowing a 20,000 bid while blocking a 30,000 bid.
+	longParams := DefaultParams()
+	longParams.PlayingTicks = 75
+	longParams.WorkingCapitalMultiplier = 1.35
+	longParams.MaxWorkingCapitalBalanceFraction = 0.40
+	longEst := NewEstimator(longParams)
+	if e := longEst.EvaluateBid(snap, "Big Store 2", 20000); !e.Profitable || e.RequiredWorkingCapital != 40000 {
+		t.Fatalf("expected longterm 2nd-store bid 20000 to succeed with 40000 reserve cap, got: %+v", e)
+	}
+	if e := longEst.EvaluateBid(snap, "Big Store 2", 30000); e.Profitable {
+		t.Fatalf("expected longterm bid leaving 35000 (< 40000 reserve) to be rejected, got: %+v", e)
+	}
+}

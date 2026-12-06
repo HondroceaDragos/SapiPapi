@@ -21,6 +21,18 @@ type OpponentTracker struct {
 	rivalStores     map[string]int
 	processedRounds map[int64]bool
 
+	// Anti-snipe telemetry: online detection of late-round snipe jumps and contested clearing ratios.
+	roundEarlyHigh       map[int64]int64 // roundId -> highest bid observed while msLeft > 1500ms
+	roundHadLateJump     map[int64]bool  // roundId -> true if high bid jumped inside final 1500ms
+	snipeObservedCount   int             // closed contested rounds that experienced a late snipe jump
+	contestedRoundCount  int             // closed rounds with winning bid > 0
+	snipeJumpFracEMA     float64         // EMA of (winningBid - earlyHigh) / winningBid on sniped rounds
+	contestedRatioRounds map[int64]bool  // roundIds already folded into contestedClearRatioEMA
+	contestedClearEMA    float64         // EMA of winningBid / vGross on contested rounds
+	contestedClearCount  int
+	contestedBalFracEMA  float64 // EMA of winningBid / StartingBalance on contested rounds
+	contestedBalCount    int
+
 	// ML2: Online per-supplier clearing price tracker.
 	clearingPrice   map[int64]int64
 	instantStreak   map[int64]int
@@ -36,10 +48,14 @@ func NewOpponentTracker() *OpponentTracker {
 		zoneAvgPrice:    make(map[int64]float64),
 		prevRivalRating: make(map[int64]float64),
 		rivalStockedOut: make(map[int64]bool),
-		rivalSpent:      make(map[string]int64),
-		rivalStores:     make(map[string]int),
-		processedRounds: make(map[int64]bool),
-		clearingPrice:   make(map[int64]int64),
+		rivalSpent:           make(map[string]int64),
+		rivalStores:          make(map[string]int),
+		processedRounds:      make(map[int64]bool),
+		roundEarlyHigh:       make(map[int64]int64),
+		roundHadLateJump:     make(map[int64]bool),
+		snipeJumpFracEMA:     0.35,
+		contestedRatioRounds: make(map[int64]bool),
+		clearingPrice:        make(map[int64]int64),
 		instantStreak:   make(map[int64]int),
 		prevSupUsed:     make(map[int64]int),
 		prevContractMap: make(map[int64]client.ContractState),
@@ -54,6 +70,16 @@ func (o *OpponentTracker) Reset() {
 	o.rivalSpent = make(map[string]int64)
 	o.rivalStores = make(map[string]int)
 	o.processedRounds = make(map[int64]bool)
+	o.roundEarlyHigh = make(map[int64]int64)
+	o.roundHadLateJump = make(map[int64]bool)
+	o.snipeObservedCount = 0
+	o.contestedRoundCount = 0
+	o.snipeJumpFracEMA = 0.35
+	o.contestedRatioRounds = make(map[int64]bool)
+	o.contestedClearEMA = 0
+	o.contestedClearCount = 0
+	o.contestedBalFracEMA = 0
+	o.contestedBalCount = 0
 	o.clearingPrice = make(map[int64]int64)
 	o.instantStreak = make(map[int64]int)
 	o.prevSupUsed = make(map[int64]int)
@@ -61,7 +87,23 @@ func (o *OpponentTracker) Reset() {
 	o.demandVarEMA = make(map[int64]float64)
 }
 
-// UpdateAuctions updates rival cash spent & store counts from closed sequential rounds.
+// ObserveOpenAuction records pre-snipe vs late-window high bids on the active round
+// so we learn online whether rivals are sniping in the final 1.5s and how aggressively they jump.
+func (o *OpponentTracker) ObserveOpenAuction(a *client.AuctionEvent, msLeft int64) {
+	if a == nil || a.Status == "CLOSED" {
+		return
+	}
+	const lateWindowMs = int64(1500)
+	if msLeft > lateWindowMs {
+		if prev, seen := o.roundEarlyHigh[a.RoundId]; !seen || a.CurrentHighBid > prev {
+			o.roundEarlyHigh[a.RoundId] = a.CurrentHighBid
+		}
+	} else if a.CurrentHighBid > o.roundEarlyHigh[a.RoundId] {
+		o.roundHadLateJump[a.RoundId] = true
+	}
+}
+
+// UpdateAuctions updates rival cash spent, store counts, and late-snipe jump telemetry from closed rounds.
 func (o *OpponentTracker) UpdateAuctions(snap game.Snapshot) {
 	for rid, a := range snap.ClosedAuctions {
 		if o.processedRounds[rid] || a == nil {
@@ -71,7 +113,127 @@ func (o *OpponentTracker) UpdateAuctions(snap game.Snapshot) {
 		if a.CurrentLeader != "" && (a.WinOutcome == "HIGH_BIDDER" || a.WinOutcome == "FALLBACK" || a.CurrentHighBid > 0) {
 			o.rivalSpent[a.CurrentLeader] += a.CurrentHighBid
 			o.rivalStores[a.CurrentLeader]++
+			if a.CurrentHighBid > 0 {
+				o.contestedRoundCount++
+				if snap.AuctionSettings != nil && snap.AuctionSettings.StartingBalance > 0 {
+					bf := float64(a.CurrentHighBid) / float64(snap.AuctionSettings.StartingBalance)
+					if bf < 0.01 {
+						bf = 0.01
+					} else if bf > 0.90 {
+						bf = 0.90
+					}
+					if o.contestedBalCount == 0 {
+						o.contestedBalFracEMA = bf
+					} else {
+						alpha := 0.35
+						if bf > o.contestedBalFracEMA {
+							alpha = 0.45
+						}
+						o.contestedBalFracEMA = (1.0-alpha)*o.contestedBalFracEMA + alpha*bf
+					}
+					o.contestedBalCount++
+				}
+				earlyHigh, sawEarly := o.roundEarlyHigh[rid]
+				sniped := o.roundHadLateJump[rid] || (sawEarly && a.CurrentHighBid > earlyHigh)
+				if sniped {
+					o.snipeObservedCount++
+					jumpFrac := float64(a.CurrentHighBid-earlyHigh) / float64(a.CurrentHighBid)
+					if jumpFrac < 0.05 {
+						jumpFrac = 0.05
+					} else if jumpFrac > 1.0 {
+						jumpFrac = 1.0
+					}
+					const alpha = 0.35
+					o.snipeJumpFracEMA = (1.0-alpha)*o.snipeJumpFracEMA + alpha*jumpFrac
+				}
+			}
 		}
+	}
+}
+
+// RecordClosedRoundClearRatio records winningBid / vGross for a closed contested round so our
+// anti-snipe predictor learns the true contested market clearing level (undiluted by NO_BIDS).
+func (o *OpponentTracker) RecordClosedRoundClearRatio(roundID int64, winningBid int64, vGross float64) {
+	if o.contestedRatioRounds[roundID] || winningBid <= 0 || vGross <= 1.0 {
+		return
+	}
+	o.contestedRatioRounds[roundID] = true
+	ratio := float64(winningBid) / vGross
+	if ratio < 0.0 {
+		ratio = 0.0
+	} else if ratio > 0.95 {
+		ratio = 0.95
+	}
+	if o.contestedClearCount == 0 {
+		o.contestedClearEMA = ratio
+	} else {
+		// Weight upward slightly faster when rivals snipe aggressively so we adapt within 1-2 rounds.
+		alpha := 0.35
+		if ratio > o.contestedClearEMA {
+			alpha = 0.45
+		}
+		o.contestedClearEMA = (1.0-alpha)*o.contestedClearEMA + alpha*ratio
+	}
+	o.contestedClearCount++
+}
+
+// SnipeStats summarizes online-learned late-snipe probability, jump magnitude, and contested clearing level.
+type SnipeStats struct {
+	SnipeProbability      float64
+	ExpectedTopClearRatio float64
+	ExpectedBalFrac       float64
+	ObservedJumpFrac      float64
+}
+
+// SnipeStats computes current sniper threat metrics blending a competition prior with live auction telemetry.
+func (o *OpponentTracker) SnipeStats(snap game.Snapshot, cashStats RivalCashStats, isSurplus bool) SnipeStats {
+	priorProb := 0.85
+	priorClear := 0.56
+	maxStores := 2
+	if snap.AuctionSettings != nil && snap.AuctionSettings.MaxStoresPerTeam > 0 {
+		maxStores = snap.AuctionSettings.MaxStoresPerTeam
+	}
+	priorBalFrac := clampFloat64(0.75/float64(maxStores), 0.22, 0.45)
+	if isSurplus {
+		priorProb = 0.55
+		priorClear = 0.38
+		priorBalFrac *= 0.72
+	}
+
+	prob := priorProb
+	if cashStats.KnownAllRivals && cashStats.ActiveSolventRivals == 0 {
+		prob = 0.0
+	} else if o.contestedRoundCount > 0 {
+		const priorW = 2.0
+		prob = (priorProb*priorW + float64(o.snipeObservedCount)) / (priorW + float64(o.contestedRoundCount))
+	}
+
+	topClear := priorClear
+	if o.contestedClearCount > 0 {
+		const priorW = 1.5
+		w := math.Min(4.0, float64(o.contestedClearCount))
+		topClear = (priorClear*priorW + o.contestedClearEMA*w) / (priorW + w)
+	}
+	balFrac := priorBalFrac
+	if o.contestedBalCount > 0 {
+		const priorW = 1.5
+		w := math.Min(4.0, float64(o.contestedBalCount))
+		balFrac = (priorBalFrac*priorW + o.contestedBalFracEMA*w) / (priorW + w)
+	}
+
+	if cashStats.AvgActiveAggression > 0 {
+		aggMult := 0.85 + 0.15*clampFloat64(cashStats.AvgActiveAggression, 0.4, 2.0)
+		topClear *= aggMult
+		balFrac *= aggMult
+	}
+	topClear = clampFloat64(topClear, 0.12, 0.88)
+	balFrac = clampFloat64(balFrac, 0.08, 0.82)
+
+	return SnipeStats{
+		SnipeProbability:      clampFloat64(prob, 0.0, 1.0),
+		ExpectedTopClearRatio: topClear,
+		ExpectedBalFrac:       balFrac,
+		ObservedJumpFrac:      clampFloat64(o.snipeJumpFracEMA, 0.15, 0.85),
 	}
 }
 
@@ -461,8 +623,11 @@ func (o *OpponentTracker) ClearingPrice(sup client.Supplier, maxProfitable int64
 	if !ok || cp < sup.PricePerUnit {
 		cp = sup.PricePerUnit
 	}
-	// If supplier has plenty of free capacity (> 30% free), we don't need a queue premium.
+	// If supplier has plenty of genuinely unqueued free capacity (> 30% free), we don't need a queue premium.
 	free := sup.CapacityPerTick - sup.UsedCapacity
+	if sup.QueuedQuantity != nil && *sup.QueuedQuantity > 0 {
+		free -= int(*sup.QueuedQuantity)
+	}
 	if sup.CapacityPerTick > 0 && float64(free)/float64(sup.CapacityPerTick) > 0.30 {
 		return sup.PricePerUnit
 	}

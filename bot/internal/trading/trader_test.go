@@ -444,3 +444,53 @@ func TestCongestedSuppliersSplitLargeOrderIntoChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestTightStartingCashSplitsProportionallyAcrossOwnedStores(t *testing.T) {
+	suppliers := []client.Supplier{
+		{ID: 1, Name: "Sup1", ProductCategory: "PRODUCE", QualityTier: "STANDARD", PricePerUnit: 32, CapacityPerTick: 2000},
+	}
+	st := world.New(&client.TeamInfo{TeamName: "Team Alpha", Balance: 35000})
+	st.ApplyGameState(&client.GameState{
+		Phase: client.PhasePlaying,
+		Tick:  0,
+		Zones: []client.ZoneSummary{
+			{ID: 1, Name: "Zone A", Population: 600},
+			{ID: 2, Name: "Zone B", Population: 600},
+		},
+		Stores: []client.StoreSummary{
+			{ID: 1, Name: "Store A", Owner: "Team Alpha", Rating: 3.0},
+			{ID: 2, Name: "Store B", Owner: "Team Alpha", Rating: 3.0},
+		},
+	})
+	st.ApplyGameMap(&client.GameMapBundle{
+		Data: &client.MapData{
+			Zones: []client.MapZone{
+				{Name: "Zone A", Population: 600},
+				{Name: "Zone B", Population: 600},
+			},
+			Stores: []client.MapStore{
+				{Name: "Store A", ShelfCapacity: 250, Zones: []string{"Zone A"}},
+				{Name: "Store B", ShelfCapacity: 250, Zones: []string{"Zone B"}},
+			},
+		},
+	})
+	st.ApplySuppliers(suppliers)
+
+	api := newFakeAPI(suppliers)
+	est := valuation.NewEstimator(valuation.DefaultParams())
+	New(Config{}, api, st, est).OnTick(context.Background())
+
+	qtyByStore := make(map[int64]int)
+	var totalSpend int64
+	for _, c := range api.contracts {
+		qtyByStore[c.StoreID] += c.QuantityPerTick
+		totalSpend += c.OfferedPrice * int64(c.QuantityPerTick) * int64(c.DurationTicks)
+	}
+	if qtyByStore[1] < 80 || qtyByStore[2] < 80 {
+		t.Fatalf("expected tight 35000 cash to be split so BOTH stores launch with >=80 units/tick, got store1=%d store2=%d (contracts=%+v)",
+			qtyByStore[1], qtyByStore[2], api.contracts)
+	}
+	if totalSpend > 35000 {
+		t.Fatalf("total Tick-0 contract spend %d exceeded starting balance 35000", totalSpend)
+	}
+}

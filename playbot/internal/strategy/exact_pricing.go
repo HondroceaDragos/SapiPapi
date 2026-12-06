@@ -22,7 +22,7 @@ import (
 // - Final-tick c_min floor (at ticksLeft <= 1, c_opp = c_min and V_r = 0 — never dumps!)
 func (s *ExactStrategy) handlePricing(ctx context.Context, snap game.Snapshot) {
 	gp := s.gameParams()
-	T := gp.PlayingTicks
+	T := s.effectivePlayingTicks(snap.Tick)
 	ticksLeft := max(int64(0), T-snap.Tick) // At tick T-1, ticksLeft == 1 (pricing for final tick T)
 
 	avgCost := avgSupplierPrice(snap.Suppliers)
@@ -92,7 +92,23 @@ func (s *ExactStrategy) handlePricing(ctx context.Context, snap game.Snapshot) {
 		bestDemanded := 0
 		bestSold := 0
 
-		for p := int64(1); p <= maxP; p++ {
+		// Anti-price-war profitability floor: never let a kamikaze undercutter drag us below
+		// marginal cost (unless we are on the final tick where floor is cMin+1).
+		minP := int64(math.Ceil(cMin)) + 1
+		if ticksLeft > 1 && vRating > 0 {
+			pStar := (pRes + cOpp) / 2.0
+			if pStar > cOpp+2 {
+				warFloor := int64(math.Floor(cOpp + 0.25*(pStar-cOpp)))
+				if warFloor > minP {
+					minP = warFloor
+				}
+			}
+		}
+		if minP >= maxP {
+			minP = 1
+		}
+
+		for p := minP; p <= maxP; p++ {
 			demanded, sold, deltaR, _ := SimulateStoreTickExact(zones, stockNext, p, pRes, gp)
 			newR := clampFloat64(ms.Rating+deltaR, defaultMinRating, defaultMaxRating)
 			obj := (float64(p)-cOpp)*float64(sold) + vRating*(newR-ms.Rating)

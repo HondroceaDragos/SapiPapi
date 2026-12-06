@@ -29,7 +29,7 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 	}
 
 	gp := s.gameParams()
-	T := gp.PlayingTicks
+	T := s.effectivePlayingTicks(snap.Tick)
 	L := T - snap.Tick
 	alpha := float64(gp.ContractCancelPenaltyPercent) / 100.0
 	cMin := float64(minSupplierPrice(snap.Suppliers))
@@ -40,7 +40,11 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 	supFree := make(map[int64]int, len(snap.Suppliers))
 	for _, sup := range snap.Suppliers {
 		supById[sup.Id] = sup
-		supFree[sup.Id] = max(0, sup.CapacityPerTick-sup.UsedCapacity)
+		free := sup.CapacityPerTick - sup.UsedCapacity
+		if sup.QueuedQuantity != nil && *sup.QueuedQuantity > 0 {
+			free -= int(*sup.QueuedQuantity)
+		}
+		supFree[sup.Id] = max(0, free)
 	}
 
 	storeById := make(map[int64]client.StoreState, len(snap.MyStores))
@@ -66,12 +70,26 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 		subTick := c.EndTick - int64(c.DurationTicks)
 
 		if c.Status == "QUEUED" {
-			expiringNext := c.EndTick <= snap.Tick+1
-			// Only cancel a non-expiring QUEUED contract if its duration is short (<= 10 ticks).
-			// Cancelling a long QUEUED contract burns 20% of its ENTIRE duration upfront!
+			// Exact break-even cancellation for QUEUED contracts:
+			// Best-case remaining deliveries if activated next tick (first delivery tick+2):
+			dMaxDeliv := max(int64(0), c.EndTick-(snap.Tick+1))
+			expiringNext := dMaxDeliv <= 0
+			estRetail := float64(s.lastPrice[c.StoreId])
+			if estRetail <= cMin || estRetail >= pRes {
+				estRetail = (pRes + cMin) / 2.0
+			}
+			// Compare best-case future retail revenue against the (1-alpha) immediate refund!
+			refundPerUnit := (1.0 - alpha) * float64(c.DurationTicks) * float64(c.OfferedPrice)
+			belowBreakEven := float64(dMaxDeliv)*estRetail < refundPerUnit
+			// Only cancel a still-viable QUEUED contract early if it has been stuck AND a clean
+			// unjammed drill can immediately replace it at comparable cost while at least half its
+			// window has already burned away.
 			age := int(snap.Tick - subTick)
-			stuck := age >= s.params.StuckCancelTicks && c.DurationTicks <= 10
-			if expiringNext || stuck {
+			stuckAndReplaceable := age >= s.params.StuckCancelTicks &&
+				c.DurationTicks <= 10 &&
+				int(dMaxDeliv) <= c.DurationTicks/2 &&
+				s.hasAnyFreeCapacity(snap.Suppliers, supFree, c.QuantityPerTick, c.OfferedPrice)
+			if expiringNext || belowBreakEven || stuckAndReplaceable {
 				if err := s.client.CancelContract(ctx, c.ContractId); err == nil {
 					cancelledThisTick[c.ContractId] = true
 					cancelledQtyByStore[c.StoreId] += c.QuantityPerTick
@@ -82,7 +100,7 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 					if !expiringNext {
 						s.opp.RecordQueueCancelSignal(c.SupplierId, c.OfferedPrice, s.params.QueueBumpStep)
 					}
-					slog.Debug("exact cancelled QUEUED contract", "id", c.ContractId, "expiringNext", expiringNext, "stuck", stuck, "refund", refund)
+					slog.Debug("exact cancelled QUEUED contract", "id", c.ContractId, "expiringNext", expiringNext, "belowBreakEven", belowBreakEven, "stuckAndReplaceable", stuckAndReplaceable, "refund", refund)
 				}
 			}
 		} else if c.Status == "ACTIVE" && c.StartTick != nil && c.EndTick == snap.Tick+1 {
@@ -116,9 +134,24 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 				}
 				margVal = pNext*float64(deltaSold) + cMin*float64(qFit-deltaSold)
 			} else {
-				// Mid-game: value of qFit delivered units is replacement cost of sourcing them.
+				// Mid-game: a replacement contract submitted today cannot deliver until tick t+2!
+				// Units of this t+1 delivery needed to prevent a stockout tomorrow are worth retail
+				// price pNext (not just wholesale cRepl); only surplus units above tomorrow's demand
+				// are valued at replacement wholesale cost cRepl.
 				cRepl := s.replacementUnitCost(snap, c.StoreId)
-				margVal = cRepl * float64(qFit)
+				pNext := float64(s.lastPrice[c.StoreId])
+				if pNext <= cRepl || pNext >= pRes {
+					pNext = (pRes + cRepl) / 2.0
+				}
+				otherStock := ms.UsedShelfSpace + s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, c.ContractId, snap.Tick+1)
+				if ms.ShelfCapacity > 0 && otherStock > ms.ShelfCapacity {
+					otherStock = ms.ShelfCapacity
+				}
+				neededT1 := max(0, s.predSold[c.StoreId]-otherStock)
+				if neededT1 > qFit {
+					neededT1 = qFit
+				}
+				margVal = pNext*float64(neededT1) + cRepl*float64(qFit-neededT1)
 			}
 
 			// Cancel when keeping costs strictly more than value, AND either:
@@ -369,6 +402,36 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 		Score      float64 // (pStar - cEff) / (offerPrice * dur)
 	}
 
+	// When launching with tight cash across multiple owned stores on early ticks (Tick <= 2),
+	// give each store a fair proportional cash budget so Store #1 doesn't gobble 100% of starting
+	// cash and leave Store #2 empty (concavity of demand gives higher revenue + zero rating drop).
+	storeBudget := make([]int64, len(needs))
+	useStoreBudgets := false
+	if snap.Tick <= 2 && len(needs) > 1 && availCash > 0 {
+		minCostUnit := max(int64(1), minSupplierPrice(snap.Suppliers))
+		var totalEstCost int64
+		estCosts := make([]int64, len(needs))
+		for i, nd := range needs {
+			estCosts[i] = int64(nd.NeedQty) * minCostUnit * int64(optDur)
+			totalEstCost += estCosts[i]
+		}
+		if totalEstCost > availCash {
+			useStoreBudgets = true
+			remCash := availCash
+			remCost := totalEstCost
+			for i := range needs {
+				if i == len(needs)-1 || remCost <= 0 {
+					storeBudget[i] = remCash
+				} else {
+					share := int64(math.Floor(float64(remCash) * (float64(estCosts[i]) / float64(remCost))))
+					storeBudget[i] = share
+					remCash -= share
+				}
+				remCost -= estCosts[i]
+			}
+		}
+	}
+
 	// Pass 1: Suppliers with free capacity (sorted by score DESC).
 	// Pass 2: Congested suppliers via ML2 clearing price (sorted by score DESC).
 	insufBalanceHits := 0
@@ -459,15 +522,24 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 			} else if cand.HasFree && cand.Sup.CapacityPerTick > 0 && float64(supFree[cand.Sup.Id])/float64(cand.Sup.CapacityPerTick) < 0.25 && dur > 10 {
 				dur = 10
 			}
+			storeCash := availCash
+			if useStoreBudgets {
+				if storeBudget[cand.NeedIdx] < storeCash {
+					storeCash = storeBudget[cand.NeedIdx]
+				}
+				if storeCash <= 0 {
+					continue
+				}
+			}
 			cost := cand.OfferPrice * int64(qty) * int64(dur)
-			if cost > availCash {
+			if cost > storeCash {
 				// Try shorter duration first (down to 3 ticks), then reduce qty.
-				maxDurAfford := int(availCash / max(int64(1), cand.OfferPrice*int64(qty)))
+				maxDurAfford := int(storeCash / max(int64(1), cand.OfferPrice*int64(qty)))
 				if maxDurAfford >= 3 {
 					dur = maxDurAfford
 				} else {
 					dur = min(optDur, 4)
-					qty = int(availCash / max(int64(1), cand.OfferPrice*int64(dur)))
+					qty = int(storeCash / max(int64(1), cand.OfferPrice*int64(dur)))
 				}
 				if qty <= 0 || dur < 2 {
 					continue
@@ -511,6 +583,9 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 				}
 				spent := cand.OfferPrice * int64(cq) * int64(submittedDur)
 				availCash -= spent
+				if useStoreBudgets {
+					storeBudget[cand.NeedIdx] = max(int64(0), storeBudget[cand.NeedIdx]-spent)
+				}
 				s.state.AdjustBalance(-spent)
 				liveCount++
 				totalUsed++
@@ -545,6 +620,20 @@ func (s *ExactStrategy) submitWithMaxDurDiscovery(ctx context.Context, req clien
 		if m := maxDurRe.FindStringSubmatch(apiErr.Message); len(m) == 2 {
 			if parsed, pErr := strconv.Atoi(m[1]); pErr == nil && parsed >= 2 {
 				s.learnedMaxDur = parsed
+				// If server max duration is strictly smaller than our configured PlayingTicks * frac,
+				// infer the real PlayingTicks downward so rating shadow value and endgame rules match!
+				frac := s.gp.MaxContractDurationFraction
+				if frac <= 0 || frac > 1 {
+					frac = 0.1
+				}
+				if int(math.Floor(float64(s.gp.PlayingTicks)*frac)) > parsed {
+					inferred := int64(math.Round(float64(parsed) / frac))
+					if inferred >= int64(parsed) && inferred < s.gp.PlayingTicks {
+						s.inferredPlayingTicks = inferred
+						slog.Info("inferred playingTicks from server max contract duration",
+							"serverMaxDur", parsed, "inferredPlayingTicks", inferred)
+					}
+				}
 				req.DurationTicks = parsed
 				if retryErr := s.client.SubmitContract(ctx, req); retryErr == nil {
 					return req.DurationTicks, true, false
