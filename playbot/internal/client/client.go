@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -25,6 +26,7 @@ type Client struct {
 	limiter       *RateLimiter
 	clockOffsetMs atomic.Int64 // serverEpochMs - localEpochMs
 	rttMs         atomic.Int64 // smoothed RTT in milliseconds
+	rttJitterMs   atomic.Int64 // estimated one-sided RTT jitter (p95 - median) in milliseconds
 	hasClockSync  atomic.Bool
 }
 
@@ -78,13 +80,73 @@ func (c *Client) RTTMs() int64 {
 	return v
 }
 
+// RTTJitterMs returns the estimated RTT jitter (p95 - median) in milliseconds.
+func (c *Client) RTTJitterMs() int64 {
+	v := c.rttJitterMs.Load()
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+// ProbeRTT sends a small number of lightweight GET /teams/me probes (respecting
+// rate limits) to warm the keep-alive connection and measure median RTT + jitter
+// before auctions start.
+func (c *Client) ProbeRTT(ctx context.Context, samples int) (medianMs, jitterMs int64) {
+	if samples <= 0 {
+		samples = 6
+	}
+	rtts := make([]int64, 0, samples)
+	for i := 0; i < samples; i++ {
+		if ctx.Err() != nil {
+			break
+		}
+		t0 := time.Now()
+		var info TeamInfo
+		if err := c.get(ctx, "/teams/me", &info); err != nil {
+			// Respect rate limits / transient errors without hammering.
+			break
+		}
+		rtts = append(rtts, time.Since(t0).Milliseconds())
+		if i+1 < samples {
+			if err := sleepWithContext(ctx, 100*time.Millisecond); err != nil {
+				break
+			}
+		}
+	}
+	if len(rtts) == 0 {
+		return c.RTTMs(), c.RTTJitterMs()
+	}
+	sort.Slice(rtts, func(i, j int) bool { return rtts[i] < rtts[j] })
+	medianMs = rtts[len(rtts)/2]
+	p95Idx := (len(rtts)*95 + 99) / 100 - 1
+	if p95Idx < 0 {
+		p95Idx = 0
+	}
+	if p95Idx >= len(rtts) {
+		p95Idx = len(rtts) - 1
+	}
+	jitterMs = rtts[p95Idx] - medianMs
+	if jitterMs < 0 {
+		jitterMs = 0
+	}
+	if jitterMs > 250 {
+		jitterMs = 250
+	}
+	c.rttMs.Store(medianMs)
+	c.rttJitterMs.Store(jitterMs)
+	return medianMs, jitterMs
+}
+
 // ObserveRoundOpen refines clock offset when a new sequential auction round opens.
-// EndsAtEpochMs == serverOpenMs + roundDurationSec*1000.
+// EndsAtEpochMs == serverOpenMs + roundDurationSec*1000; we add estimated one-way
+// SSE propagation latency (RTT/2) so serverNow isn't underestimated on WAN.
 func (c *Client) ObserveRoundOpen(endsAtEpochMs int64, roundDurationSec int) {
 	if endsAtEpochMs <= 0 || roundDurationSec <= 0 {
 		return
 	}
-	estServerNow := endsAtEpochMs - int64(roundDurationSec)*1000
+	oneWayMs := c.RTTMs() / 2
+	estServerNow := endsAtEpochMs - int64(roundDurationSec)*1000 + oneWayMs
 	localNow := time.Now().UnixMilli()
 	offset := estServerNow - localNow
 	// Only accept plausible offsets (within 30 seconds) or when first syncing.

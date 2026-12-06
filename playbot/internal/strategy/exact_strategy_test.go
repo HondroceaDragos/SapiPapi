@@ -462,3 +462,59 @@ func TestInsufficientBalanceStopsRetryStorm(t *testing.T) {
 		t.Fatalf("expected at most 2 SubmitContract attempts on Insufficient balance, got %d", mc.submitAttempt)
 	}
 }
+
+func TestMultiSlotBudgetReservationCapsStore1Spend(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 500}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 14700} // lastShot
+	gs := game.New("alpha", 100000, suppliers)
+
+	var stores []client.StoreSummary
+	var zones []client.ZoneSummary
+	for i := int64(1); i <= 10; i++ {
+		name := "S" + string(rune('A'+i-1))
+		stores = append(stores, client.StoreSummary{Id: i, Name: name, Rating: 3.0})
+		zones = append(zones, client.ZoneSummary{Id: i, Name: "Z-" + name, Population: 500, StoreIds: []int64{i}})
+	}
+	gs.ApplyGameState(&client.GameStateInfo{
+		Phase:            "AUCTION",
+		TeamDisplayNames: map[string]string{"alpha": "Alpha", "beta": "Beta", "gamma": "Gamma"},
+		AuctionSettings: &client.AuctionSettings{
+			StartingBalance:      100000,
+			RoundDurationSeconds: 10,
+			BidCooldownMs:        500,
+			MaxStoresPerTeam:     2,
+			MinBid:               100,
+			MaxBid:               100000,
+		},
+		Stores: stores,
+		Zones:  zones,
+	})
+	for i := int64(1); i <= 10; i++ {
+		gs.ApplyStoreDetail(&client.StoreDetail{Id: i, Name: stores[i-1].Name, ShelfCapacity: 300})
+	}
+
+	// Rival bids 60,000 on store #1 while 10 stores remain and we have 2 slots to fill.
+	// With multi-slot budget reservation, we must NOT blow >56% of auction budget on store #1!
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 1, StoreName: "SA", ShelfCapacity: 300, CurrentLeader: "beta", CurrentHighBid: 60000, EndsAtEpochMs: 15000, Status: "OPEN",
+	}})
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	if len(mc.bids) != 0 {
+		t.Fatalf("expected bot to pass at 60,000 on store #1 to preserve store #2 budget, got bids=%v", mc.bids)
+	}
+
+	// Close Round 1 and open Round 2 at currentHighBid=30,000 -> bot should bid and stay <= 56,000!
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 1, StoreName: "SA", CurrentLeader: "beta", CurrentHighBid: 60000, Status: "CLOSED", WinOutcome: "HIGH_BIDDER",
+	}})
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 2, StoreName: "SB", ShelfCapacity: 300, CurrentLeader: "beta", CurrentHighBid: 30000, EndsAtEpochMs: 15000, Status: "OPEN",
+	}})
+	strat.OnTick(context.Background())
+	if len(mc.bids) != 1 || mc.bids[0].Amount > 56000 {
+		t.Fatalf("expected store #1 bid in (30000, 56000], got bids=%v", mc.bids)
+	}
+}

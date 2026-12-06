@@ -103,6 +103,11 @@ func main() {
 		}
 	}
 
+	if snap := gameState.Snapshot(); snap.Phase == "" || snap.Phase == "LOBBY" {
+		medRTT, jitterRTT := c.ProbeRTT(ctx, 6)
+		slog.Info("probed server RTT", "medianMs", medRTT, "jitterMs", jitterRTT)
+	}
+
 	cfgFile := *configPath
 	if cfgFile == "" {
 		if _, statErr := os.Stat("strategy.yaml"); statErr == nil {

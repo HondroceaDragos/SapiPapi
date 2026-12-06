@@ -130,8 +130,13 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 	// skip weak stores so we don't burn store slots on bottom-tier stores just because
 	// CurrentHighBid == 0 (e.g. quiet/non-bidding rivals or surplus maps).
 	// Guardrail: on tight (non-surplus) maps, only apply selectivity once we own >= 1 store
-	// so we never risk DNQ while waiting for store #1!
-	if !antiDNQ && remainingUnclosed > slotsLeft+s.params.AntiDNQWindow && totalRanked > slotsLeft && (isSurplus || snap.WonStores >= 1) {
+	// so we never risk DNQ while waiting for store #1, and relax it when <= slotsLeft+4 rounds remain
+	// so we reliably close out store #2!
+	selectivityWindow := slotsLeft + s.params.AntiDNQWindow
+	if snap.WonStores >= 1 && selectivityWindow < slotsLeft+4 {
+		selectivityWindow = slotsLeft + 4
+	}
+	if !antiDNQ && remainingUnclosed > selectivityWindow && totalRanked > slotsLeft && (isSurplus || snap.WonStores >= 1) {
 		var maxAllowedRank int
 		if clearRatio < 0.05 && isSurplus {
 			// Virtually nobody is bidding on a surplus map: wait for the top (slotsLeft + 1) stores!
@@ -140,8 +145,9 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 			// Surplus map: target top 35% of remaining unclosed stores.
 			maxAllowedRank = max(slotsLeft, int(math.Ceil(0.35*float64(totalRanked)))-1)
 		} else {
-			// Tight competitive map (store #2+): target top 45% so we don't waste slot 2 on a weak store.
-			maxAllowedRank = max(slotsLeft, int(math.Ceil(0.45*float64(totalRanked)))-1)
+			// Tight competitive map (store #2+): target top 60% so we don't pass on an affordable
+			// solid 2nd store and end up stuck with only 1 store.
+			maxAllowedRank = max(slotsLeft, int(math.Ceil(0.60*float64(totalRanked)))-1)
 		}
 		if candRank > maxAllowedRank {
 			slog.Debug("exact auction skipping weak store (selectivity gate)",
@@ -158,9 +164,48 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 		maxAfford = 0
 	}
 
+	// Multi-slot budget reservation: when we still have >= 2 store slots to fill and plenty
+	// of unclosed stores remain (not musical chairs / antiDNQ), reserve auction budget for
+	// our remaining slot(s) so we never blow 70-80% of our balance on store #1 and end up
+	// unable to win store #2!
+	if !antiDNQ && !musicalChairs && slotsLeft >= 2 && remainingUnclosed >= slotsLeft+2 {
+		// Estimate 2-store working capital using the 3.0-tick multi-store reserve, capped at 25% of balance
+		// so huge-shelf hubs don't over-shrink our Store #1 bid cap.
+		scale := 3.0 / math.Max(1.0, s.params.WorkingCapTicks)
+		estFullWorkCap := int64(math.Ceil(float64(workCap) * scale * float64(maxStores) / math.Max(1.0, float64(len(ownedIDs)+1))))
+		maxCapFrac := int64(math.Floor(0.25 * float64(snap.Balance)))
+		if estFullWorkCap > maxCapFrac {
+			estFullWorkCap = maxCapFrac
+		}
+		totalAucBudget := snap.Balance - estFullWorkCap
+		if totalAucBudget > minBid {
+			slotShare := 0.46
+			if candRank == 0 {
+				slotShare = 0.56
+			} else if candRank <= 2 {
+				slotShare = 0.52
+			}
+			if slotsLeft > 2 {
+				slotShare = clampFloat64(slotShare*2.0/float64(slotsLeft), 0.25, 0.60)
+			}
+			slotCap := max(minBid, int64(math.Floor(float64(totalAucBudget)*slotShare)))
+			if maxAfford > slotCap {
+				maxAfford = slotCap
+			}
+		}
+	}
+
+	// 2nd-store completion urgency: when we own >= 1 store and only a few unclosed stores remain,
+	// stop waiting for option value and bid decisively to fill our remaining store slot(s).
+	fillSlotUrgent := !antiDNQ && snap.WonStores >= 1 && slotsLeft >= 1 && remainingUnclosed <= slotsLeft+3 && vGross > float64(minBid)*2.0
 	if antiDNQ {
 		shade = 0.95
 		deltaF = 0 // Do not wait when facing DNQ!
+	} else if fillSlotUrgent {
+		if shade < 0.85 {
+			shade = 0.85
+		}
+		deltaF *= 0.25
 	}
 
 	// Never buy a tiny/negative-margin 2nd+ store if its working capital starves store 1.
@@ -494,9 +539,11 @@ func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []in
 	ticks := math.Min(dMax, s.params.WorkingCapTicks)
 	if antiDNQ {
 		ticks = math.Min(ticks, 1.5)
-	} else if len(ownedIDs) >= 1 && ticks < 6.0 {
-		// When bidding for a 2nd+ store, keep enough cash to stock all stores smoothly at Tick 1.
-		ticks = math.Min(dMax, 6.0)
+	} else if len(ownedIDs) >= 1 {
+		// Winning a 2nd store is worth +1M-2M NW; with exact live balance tracking,
+		// 3.0 ticks of working capital is enough to stock both stores on Tick 1 without
+		// locking away bidding power needed to secure store #2.
+		ticks = math.Min(ticks, 3.0)
 	}
 
 	all := make([]int64, 0, len(ownedIDs)+1)
