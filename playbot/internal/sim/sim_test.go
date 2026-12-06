@@ -109,6 +109,8 @@ func TestPairedABAntiSnipeVsBaseline(t *testing.T) {
 		filepath.Join("..", "..", "..", "maps", "edge-store-scarcity.zip"),
 		filepath.Join("..", "..", "..", "maps", "generated", "proc-01-shelf-bottleneck.zip"),
 		filepath.Join("..", "..", "..", "maps", "generated", "proc-02-balanced.zip"),
+		filepath.Join("..", "..", "..", "maps", "generated", "proc-08-hub-heavy.zip"),
+		filepath.Join("..", "..", "..", "maps", "generated", "proc-16-supply-crunch.zip"),
 	}
 
 	baseParams := strategy.DefaultExactParams()
@@ -137,6 +139,7 @@ func TestPairedABAntiSnipeVsBaseline(t *testing.T) {
 
 		b := resBase.ByTeam["Team-01-base"]
 		a := resAnti.ByTeam["Team-01-anti"]
+		top := resAnti.Results[0]
 		baseSum += b.FinalScore
 		antiSum += a.FinalScore
 		baseStores += b.StoresWon
@@ -147,8 +150,11 @@ func TestPairedABAntiSnipeVsBaseline(t *testing.T) {
 			antiDNQ++
 		}
 		matches++
-		t.Logf("%-28s | BASE: rank=%2d NW=%7d stores=%d spent=%5d | ANTI: rank=%2d NW=%7d stores=%d spent=%5d",
-			m.Name, b.Rank, b.FinalScore, b.StoresWon, b.AuctionSpent, a.Rank, a.FinalScore, a.StoresWon, a.AuctionSpent)
+		t.Logf("%-26s | BASE: #%2d NW=%7d st=%d sp=%5d | ANTI: #%2d NW=%7d st=%d sp=%5d so=%2d qCL=%6d | #1=%s (NW=%7d st=%d sp=%5d)",
+			m.Name,
+			b.Rank, b.FinalScore, b.StoresWon, b.AuctionSpent,
+			a.Rank, a.FinalScore, a.StoresWon, a.AuctionSpent, a.StockoutTicks, a.QueuedCancelledCost,
+			top.TeamName, top.FinalScore, top.StoresWon, top.AuctionSpent)
 	}
 	t.Logf("SUMMARY (%d maps): BASE avgNW=%d avgRank=%.2f stores=%d | ANTI avgNW=%d avgRank=%.2f stores=%d DNQ=%d",
 		matches,

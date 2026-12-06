@@ -243,11 +243,12 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 
 	// --- Step C: Compute Per-Store Net Order Need at t+2 (Pipeline Base-Stock + A4 Safety Buffer) ---
 	type storeNeed struct {
-		Store       client.StoreState
-		NeedQty     int
-		MaxSafeQty  int
-		OptPrice    float64
-		DemandTick  float64
+		Store         client.StoreState
+		NeedQty       int
+		Pass2NeedQty  int // Strict cap for speculative congested queueing (prevents stacking duplicate QUEUED contracts!)
+		MaxSafeQty    int
+		OptPrice      float64
+		DemandTick    float64
 	}
 
 	needs := make([]storeNeed, 0, len(snap.MyStores))
@@ -290,11 +291,13 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 		// Tick t+2 pipeline: ACTIVE deliveries at t+2 + P_act-weighted QUEUED deliveries!
 		activeAtT2 := s.activeDeliveryExcluding(snap.Contracts, cancelledThisTick, ms.StoreId, -1, snap.Tick+2)
 		var weightedQueued float64
+		var rawQueuedAtT2 int
 		for _, c := range snap.Contracts {
 			if cancelledThisTick[c.ContractId] || c.StoreId != ms.StoreId || c.Status != "QUEUED" {
 				continue
 			}
 			if c.EndTick >= snap.Tick+2 {
+				rawQueuedAtT2 += c.QuantityPerTick
 				sup := supById[c.SupplierId]
 				pAct := s.params.QueuedActWeight
 				if supFree[c.SupplierId] >= c.QuantityPerTick && c.OfferedPrice >= sup.PricePerUnit {
@@ -367,12 +370,22 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 			continue
 		}
 
+		// For Pass 2 (speculative QUEUED orders on 100%-congested drills), count raw in-flight QUEUED
+		// units at ~85% so we never stack 3x-4x duplicate speculative QUEUED contracts that bleed 20%
+		// cancellation penalties while still allowing Pass 1 (clean open drills) to bypass stuck queues!
+		rawShortfall := int(math.Ceil(targetAtT2 - shelfAfterT1 - float64(activeAtT2) - 0.85*float64(rawQueuedAtT2)))
+		if rawShortfall < 0 {
+			rawShortfall = 0
+		}
+		pass2Need := min(need, rawShortfall)
+
 		needs = append(needs, storeNeed{
-			Store:      ms,
-			NeedQty:    need,
-			MaxSafeQty: maxSafe,
-			OptPrice:   pStar,
-			DemandTick: demandAtStar,
+			Store:        ms,
+			NeedQty:      need,
+			Pass2NeedQty: pass2Need,
+			MaxSafeQty:   maxSafe,
+			OptPrice:     pStar,
+			DemandTick:   demandAtStar,
 		})
 	}
 
@@ -441,7 +454,10 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 		}
 		var cands []allocCand
 		for ni, nd := range needs {
-			if nd.NeedQty <= 0 {
+			if pass == 0 && nd.NeedQty <= 0 {
+				continue
+			}
+			if pass == 1 && nd.Pass2NeedQty <= 0 {
 				continue
 			}
 			for _, sup := range snap.Suppliers {
@@ -456,8 +472,12 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 				var offer int64
 				if pass == 0 {
 					offer = sup.PricePerUnit
-					// On Tick 1 or tight drills (<20% free), add +1 if clearing price demands it.
-					if sup.CapacityPerTick > 0 && float64(free)/float64(sup.CapacityPerTick) < 0.20 {
+					// Tick 1 Cheap-Drill Lock-In: on Tick 1, all 20 teams race for the cheapest drills.
+					// Offering +1 on below-average-cost drills jumps ahead of every listed-price rival
+					// and locks cheap capacity for the entire opening contract cycle!
+					if snap.Tick == 1 && float64(sup.PricePerUnit) <= avgCost && sup.PricePerUnit+1 <= maxProfitable {
+						offer = sup.PricePerUnit + 1
+					} else if sup.CapacityPerTick > 0 && float64(free)/float64(sup.CapacityPerTick) < 0.20 {
 						offer = s.opp.ClearingPrice(sup, maxProfitable)
 					}
 				} else {
@@ -494,10 +514,14 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 
 		for _, cand := range cands {
 			nd := &needs[cand.NeedIdx]
-			if nd.NeedQty <= 0 || liveCount >= gp.MaxLiveContracts || totalUsed >= gp.MaxTotalContracts {
+			remNeed := nd.NeedQty
+			if !cand.HasFree {
+				remNeed = min(nd.NeedQty, nd.Pass2NeedQty)
+			}
+			if remNeed <= 0 || liveCount >= gp.MaxLiveContracts || totalUsed >= gp.MaxTotalContracts {
 				continue
 			}
-			qty := nd.NeedQty
+			qty := remNeed
 			if cand.HasFree {
 				free := supFree[cand.Sup.Id]
 				if free <= 0 {
@@ -578,6 +602,7 @@ func (s *ExactStrategy) handleContracts(ctx context.Context, snap game.Snapshot)
 					break
 				}
 				nd.NeedQty -= cq
+				nd.Pass2NeedQty = max(0, nd.Pass2NeedQty-cq)
 				if cand.HasFree {
 					supFree[cand.Sup.Id] = max(0, supFree[cand.Sup.Id]-cq)
 				}

@@ -128,7 +128,7 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 	if !isSurplus && snap.WonStores == 0 && effClearRatio < 0.70 {
 		effClearRatio = 0.70
 	}
-	deltaF, candRank, totalRanked := s.continuationOptionValue(snap, ownedIDs, candID, vGross, slotsLeft, remainingUnclosed, effClearRatio)
+	deltaF, candRank, totalRanked, top2FutureSum := s.continuationOptionValue(snap, ownedIDs, candID, vGross, slotsLeft, remainingUnclosed, effClearRatio)
 
 	// Top-tier selectivity gate: when plenty of rounds remain and we are not in Anti-DNQ,
 	// skip weak stores so we don't burn store slots on bottom-tier stores just because
@@ -198,6 +198,35 @@ func (s *ExactStrategy) handleSequentialAuction(ctx context.Context, snap game.S
 		rawVal = float64(minBid)
 	}
 	resVal := clampInt64Range(int64(math.Floor(rawVal)), 0, min(maxBid, maxAfford))
+
+	// Per-slot budget discipline (1-store vs 2-store portfolio guard):
+	// When we still have >= 2 store slots left and plenty of unclosed stores remain (and not in antiDNQ),
+	// never blow 75-85% of our cash on Store #1 if 2 cheaper remaining stores would outperform it!
+	// Exception: if this single store is a true mega-whale outlier (vGross >= 1.8 * next-2-stores sum),
+	// allow up to 80% of maxAfford.
+	if slotsLeft >= 2 && !antiDNQ && remainingUnclosed > slotsLeft && maxAfford > minBid {
+		slotFrac := 0.56
+		if top2FutureSum > 1.0 {
+			if vGross >= 1.8*top2FutureSum {
+				slotFrac = 0.80
+			} else {
+				dominance := clampFloat64(vGross/(top2FutureSum*0.5)-1.0, 0.0, 1.0)
+				slotFrac = 0.54 + 0.08*dominance
+				if candRank == 0 && slotFrac < 0.62 {
+					slotFrac = 0.62
+				} else if candRank == 1 && slotFrac < 0.58 {
+					slotFrac = 0.58
+				}
+			}
+		}
+		slotCap := int64(math.Floor(float64(maxAfford) * slotFrac))
+		if slotCap < minBid {
+			slotCap = minBid
+		}
+		if resVal > slotCap {
+			resVal = slotCap
+		}
+	}
 	// O2 remaining rival cash ceiling: never bid higher than the richest active rival can pay + 1.
 	if cashStats.KnownAllRivals {
 		var rivalCap int64
@@ -698,7 +727,7 @@ func (s *ExactStrategy) continuationOptionValue(
 	candVGross float64,
 	slotsLeft, remainingUnclosed int,
 	clearRatio float64,
-) (deltaF float64, candRank int, totalRanked int) {
+) (deltaF float64, candRank int, totalRanked int, top2FutureSum float64) {
 	closedNames := make(map[string]bool, len(snap.ClosedAuctions))
 	for _, ca := range snap.ClosedAuctions {
 		if ca != nil {
@@ -718,16 +747,21 @@ func (s *ExactStrategy) continuationOptionValue(
 		}
 	}
 	totalRanked = len(futureVals) + 1
-	if slotsLeft <= 0 || remainingUnclosed <= slotsLeft || len(futureVals) < slotsLeft {
-		return 0, candRank, totalRanked
-	}
 	sort.Slice(futureVals, func(i, j int) bool { return futureVals[i] > futureVals[j] })
+	if len(futureVals) >= 2 {
+		top2FutureSum = futureVals[0] + futureVals[1]
+	} else if len(futureVals) == 1 {
+		top2FutureSum = futureVals[0]
+	}
+	if slotsLeft <= 0 || remainingUnclosed <= slotsLeft || len(futureVals) < slotsLeft {
+		return 0, candRank, totalRanked, top2FutureSum
+	}
 
 	kthVal := futureVals[slotsLeft-1]
 	// Surplus retained on a future store is (1 - clearRatio) * V_gross (floored at 0.30).
 	// When nobody is bidding (clearRatio ~ 0), surplus ~ 1.0 * kthVal, preventing cheap weak buys!
 	surplusFrac := math.Max(0.30, 1.0-clearRatio)
-	return surplusFrac * kthVal, candRank, totalRanked
+	return surplusFrac * kthVal, candRank, totalRanked, top2FutureSum
 }
 
 func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []int64, candID int64, candQty float64, antiDNQ bool) int64 {
@@ -780,6 +814,15 @@ func (s *ExactStrategy) requiredWorkingCapital(snap game.Snapshot, ownedIDs []in
 			maxFrac = 0.15
 		}
 		capWC := int64(math.Floor(float64(baseBal) * maxFrac))
+		// Also preserve a healthy minimum Tick-1 operating cushion (up to 22% of StartingBalance
+		// or 1.35x base cycle cost) on non-DNQ bids so we can lock cheap drills on Tick 1 and
+		// compound quickly instead of starting cash-starved.
+		if !antiDNQ {
+			minCushion := min(int64(math.Floor(float64(baseBal)*0.22)), int64(math.Ceil(req*1.35)))
+			if minCushion > res {
+				res = minCushion
+			}
+		}
 		if capWC > 0 && res > capWC {
 			res = capWC
 		}

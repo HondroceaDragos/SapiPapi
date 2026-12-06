@@ -750,3 +750,54 @@ func TestAntiPriceWarFloorResistsKamikazeUndercutterAndSpoofer(t *testing.T) {
 		t.Fatalf("expected anti-price-war floor to hold price >= 26 against kamikaze price=1, got %d", gotP)
 	}
 }
+
+func TestPerSlotCapPrevents80kOverspendOnStore1WhenTwoStoresAreBetter(t *testing.T) {
+	gp := DefaultExprConfig().Game
+	gp.PlayingTicks = 500
+	suppliers := []client.Supplier{{Id: 1, ProductCategory: "SPICE", QualityTier: "STD", PricePerUnit: 20, CapacityPerTick: 2000}}
+	mc := &mockActionClient{suppliers: suppliers, nowMs: 14700} // lastShot (msLeft=300ms)
+	gs := game.New("alpha", 100000, suppliers)
+
+	teamNames := map[string]string{"alpha": "Alpha"}
+	for i := 1; i <= 10; i++ {
+		k := "rival" + string(rune('A'+i-1))
+		teamNames[k] = k
+	}
+	var stores []client.StoreSummary
+	var zones []client.ZoneSummary
+	for i := int64(1); i <= 16; i++ {
+		name := "Outpost-" + string(rune('A'+i-1))
+		stores = append(stores, client.StoreSummary{Id: i, Name: name, Rating: 3.0})
+		zones = append(zones, client.ZoneSummary{Id: i, Name: "Z-" + name, Population: int(300 + i*25), StoreIds: []int64{i}})
+	}
+	gs.ApplyGameState(&client.GameStateInfo{
+		Phase:            "AUCTION",
+		TeamDisplayNames: teamNames,
+		AuctionSettings: &client.AuctionSettings{
+			StartingBalance:      100000,
+			RoundDurationSeconds: 10,
+			BidCooldownMs:        500,
+			MaxStoresPerTeam:     2,
+			MinBid:               1,
+			MaxBid:               100000,
+		},
+		Stores: stores,
+		Zones:  zones,
+	})
+	for i := int64(1); i <= 16; i++ {
+		gs.ApplyStoreDetail(&client.StoreDetail{Id: i, Name: stores[i-1].Name, ShelfCapacity: 250})
+	}
+
+	// Rival bids 60,000 on Store #1 (Outpost-P), while 15 other good stores remain (2 cheaper stores beat 1 at 65k+).
+	// Per-slot budget cap must refuse to bid 70k-80k on Store #1!
+	gs.Apply(client.Event{Auction: &client.AuctionEvent{
+		RoundId: 1, StoreName: "Outpost-P", ShelfCapacity: 250, CurrentLeader: "rivalA", CurrentHighBid: 60000,
+		EndsAtEpochMs: 15000, Status: "OPEN",
+	}})
+	strat := NewExact(gp, DefaultExactParams(), OpponentPriors{}, mc, gs)
+	strat.OnTick(context.Background())
+
+	if len(mc.bids) != 0 {
+		t.Fatalf("expected per-slot budget cap to pass at 60,000 on Store #1 (keeping budget for 2 stores + cash), got bid=%+v", mc.bids)
+	}
+}
